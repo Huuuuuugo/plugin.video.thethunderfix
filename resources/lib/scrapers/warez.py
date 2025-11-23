@@ -17,13 +17,9 @@ except ImportError:
     portuguese = 'DUBLADO'
     english = 'LEGENDADO'
     select_option_name = 'SELECIONE UMA OPÇÃO ABAIXO:'
-try:
-    from resources.lib import resolveurl
-except ImportError:
-    local_path = os.path.dirname(os.path.realpath(__file__))
-    lib_path = local_path.replace('scrapers', '')
-    sys.path.append(lib_path)
-    from resolvers import resolveurl
+
+# Import the Resolver from resolver.py
+from resources.lib.resolver import Resolver
 
 class source:
 
@@ -158,8 +154,8 @@ class source:
         stream = url.split('?')[0].split('#')[0]
         referer_url = 'https://embed.warezcdn.cc/'
 
-        # Usa a função resolveurl de resolvers.py para resolver o link
-        resolved, sub_from_resolver = resolveurl(stream, referer=referer_url)
+        resolver = Resolver()
+        resolved, sub_from_resolver = resolver.resolverurls(stream, referer=referer_url)
         if resolved:
             streams.append((resolved, sub if sub else sub_from_resolver, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0'))
 
