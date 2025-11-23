@@ -38,7 +38,7 @@ except Exception:
     sys.path.append(lib_path)
 
 # Import the Resolver from resolver.py
-from resolver import Resolver
+from resources.lib.resolver import Resolver
 
 class source:
     __site_url__ = ['https://assistir.biz/']
