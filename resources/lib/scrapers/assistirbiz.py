@@ -37,10 +37,8 @@ except Exception:
     lib_path = local_path.replace('scrapers', '')
     sys.path.append(lib_path)
 
-try:
-    from resources.lib.resolver import Resolver
-except Exception:
-    from resolver import Resolver
+# Import the Resolver from resolver.py
+from resolver import Resolver
 
 class source:
     __site_url__ = ['https://assistir.biz/']
