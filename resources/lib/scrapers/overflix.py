@@ -37,7 +37,7 @@ except ImportError:
     sys.path.append(lib_path)
 
 # Import the Resolver from resolver.py
-from resolver import Resolver
+from resources.lib.resolver import Resolver
 
 class source:
     @classmethod
