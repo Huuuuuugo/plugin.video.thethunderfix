@@ -16,6 +16,7 @@ import re
 import difflib
 import base64
 import json
+import unicodedata
 
 try:
     from resources.lib.autotranslate import AutoTranslate
@@ -39,6 +40,12 @@ except Exception:
 
 # Import the Resolver from resolver.py
 from resources.lib.resolver import Resolver
+
+
+def remover_acentos(texto):
+    return ''.join(c for c in unicodedata.normalize('NFD', texto)
+                   if unicodedata.category(c) != 'Mn').lower()
+
 
 class source:
     __site_url__ = ['https://assistir.biz/']
@@ -113,7 +120,6 @@ class source:
         host = urlparse(cls.__site_url__[-1]).netloc
         if hd == '1' and hls == '0':
             return f"https://{host}/playserie/{vid_id}/{token}"
-        q = 'hls'
         try:
             enc_dir = base64.b64encode(dir_path.encode()).decode()
             enc_serie = base64.b64encode(serie_ep.encode()).decode()
@@ -124,7 +130,7 @@ class source:
             enc_serie = base64.b64encode(serie_ep.encode('utf-8', 'ignore')).decode()
             enc_id = base64.b64encode(vid_id.encode('utf-8', 'ignore')).decode()
             enc_token = base64.b64encode(token.encode('utf-8', 'ignore')).decode()
-        return f"https://{host}/selector?q={q}&dir={enc_dir}&serie={enc_serie}&id={enc_id}&token={enc_token}"
+        return f"https://{host}/selector?q=hls&dir={enc_dir}&serie={enc_serie}&id={enc_id}&token={enc_token}"
 
     @classmethod
     def _extract_players_from_page(cls, url):
@@ -183,7 +189,8 @@ class source:
         if not title and not original_title:
             return links
         try:
-            query = quote(title)
+            titulo_busca = remover_acentos(title)
+            query = quote_plus(titulo_busca)
             search_url = cls.__site_url__[-1].rstrip('/') + f'/busca?q={query}'
             r = cfscraper.get(search_url, timeout=10)
             if not r or r.status_code != 200:
@@ -198,9 +205,8 @@ class source:
                 href = urljoin(cls.__site_url__[-1], a.get('href'))
                 found_title = card.find('h3', class_='card__title').text.strip() if card.find('h3', class_='card__title') else ''
                 found_year = card.find('span', class_='span-year').text.strip() if card.find('span', class_='span-year') else ''
-                sim1 = difflib.SequenceMatcher(None, title, found_title).ratio() * 100
-                sim2 = difflib.SequenceMatcher(None, original_title, found_title).ratio() * 100 if original_title else 0
-                if max(sim1, sim2) >= 80 and (not imdb_year or found_year == imdb_year):
+                sim = difflib.SequenceMatcher(None, titulo_busca, remover_acentos(found_title)).ratio()
+                if sim >= 0.8 and (not imdb_year or found_year == imdb_year):
                     movie_url = href
                     break
             if not movie_url:
@@ -246,7 +252,8 @@ class source:
         if not title and not original_title:
             return links
         try:
-            query = quote(title)
+            titulo_busca = remover_acentos(title)
+            query = quote_plus(titulo_busca)
             search_url = cls.__site_url__[-1].rstrip('/') + f'/busca?q={query}'
             r = cfscraper.get(search_url, timeout=10)
             if not r or r.status_code != 200:
@@ -261,9 +268,8 @@ class source:
                 href = urljoin(cls.__site_url__[-1], a.get('href'))
                 found_title = card.find('h3', class_='card__title').text.strip() if card.find('h3', class_='card__title') else ''
                 found_year = card.find('span', class_='span-year').text.strip() if card.find('span', class_='span-year') else ''
-                sim1 = difflib.SequenceMatcher(None, title, found_title).ratio() * 100
-                sim2 = difflib.SequenceMatcher(None, original_title, found_title).ratio() * 100 if original_title else 0
-                if max(sim1, sim2) >= 80 and (not imdb_year or found_year == imdb_year):
+                sim = difflib.SequenceMatcher(None, titulo_busca, remover_acentos(found_title)).ratio()
+                if sim >= 0.8 and (not imdb_year or found_year == imdb_year):
                     series_url = href
                     break
             if not series_url:
