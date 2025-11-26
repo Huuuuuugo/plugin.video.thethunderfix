@@ -51,24 +51,6 @@ class thunder(myAddon):
     def notify_stream_unavailable(self):
         self.notify(AutoTranslate.language("Stream unavailable"))
 
-    def notify_inputstream_missing(self):
-        self.notify(AutoTranslate.language("InputStream Adaptive is required but not installed"))
-
-    def notify_ffmpegdirect_missing(self):
-        self.notify(AutoTranslate.language("InputStream FFMpeg Direct is required but not installed"))
-
-    def is_inputstream_available(self):
-        try:
-            return xbmc.getCondVisibility('System.HasAddon(inputstream.adaptive)')
-        except Exception:
-            return False
-
-    def is_ffmpegdirect_available(self):
-        try:
-            return xbmc.getCondVisibility('System.HasAddon(inputstream.ffmpegdirect)')
-        except Exception:
-            return False
-
     def get_stream_type(self, url):
         if not url:
             return None
@@ -98,13 +80,6 @@ class thunder(myAddon):
 
     def play(self, url, title, iconimage, fanart, description, subtitles=None):
         try:
-            stream_type = self.get_stream_type(url)
-            if stream_type in ['hls', 'dash'] and not self.is_inputstream_available():
-                self.notify_inputstream_missing()
-                return
-            if stream_type == 'mp4' and not self.is_ffmpegdirect_available():
-                self.notify_ffmpegdirect_missing()
-                return
             self.stop_if_playing()
             li = xbmcgui.ListItem(label=title)
             li.setArt({'icon': iconimage, 'thumb': iconimage, 'fanart': fanart})
@@ -115,18 +90,6 @@ class thunder(myAddon):
             li.setContentLookup(False)
             if subtitles:
                 li.setSubtitles([subtitles])
-            if stream_type in ['hls', 'dash']:
-                li.setProperty('inputstream', 'inputstream.adaptive')
-                li.setMimeType('application/x-mpegURL' if stream_type == 'hls' else 'application/dash+xml')
-                if '|' in url:
-                    url, strhdr = url.split('|', 1)
-                    li.setProperty('inputstream.adaptive.stream_headers', strhdr)
-                    li.setProperty('inputstream.adaptive.common_headers', strhdr)
-                    li.setProperty('inputstream.adaptive.manifest_headers', strhdr)
-                    li.setProperty('inputstream.adaptive.stream_params', strhdr)
-            elif stream_type == 'mp4':
-                li.setProperty('inputstream', 'inputstream.ffmpegdirect')
-                li.setMimeType('video/mp4')
             li.setPath(url)
             xbmc.Player().play(url, li)
         except Exception:
@@ -222,14 +185,6 @@ class thunder(myAddon):
                 self.notify_stream_unavailable()
                 return False
 
-            stream_type = self.get_stream_type(stream)
-            if stream_type in ['hls', 'dash'] and not self.is_inputstream_available():
-                self.notify_inputstream_missing()
-                return False
-            if stream_type == 'mp4' and not self.is_ffmpegdirect_available():
-                self.notify_ffmpegdirect_missing()
-                return False
-
             self.stop_if_playing()
             showtitle = video_title
             episode_title = video_title
@@ -255,19 +210,6 @@ class thunder(myAddon):
 
             if sub:
                 list_item.setSubtitles([sub])
-
-            if stream_type in ['hls', 'dash']:
-                list_item.setProperty('inputstream', 'inputstream.adaptive')
-                list_item.setMimeType('application/x-mpegURL' if stream_type == 'hls' else 'application/dash+xml')
-                if '|' in stream:
-                    stream, strhdr = stream.split('|', 1)
-                    list_item.setProperty('inputstream.adaptive.stream_headers', strhdr)
-                    list_item.setProperty('inputstream.adaptive.common_headers', strhdr)
-                    list_item.setProperty('inputstream.adaptive.manifest_headers', strhdr)
-                    list_item.setProperty('inputstream.adaptive.stream_params', strhdr)
-            elif stream_type == 'mp4':
-                list_item.setProperty('inputstream', 'inputstream.ffmpegdirect')
-                list_item.setMimeType('video/mp4')
 
             list_item.setPath(stream)
             xbmc.Player().play(stream, list_item)
@@ -579,13 +521,6 @@ class thunder(myAddon):
                         description = show_src.get('overview', description) or description
                 except Exception:
                     pass
-            stream_type = self.get_stream_type(url)
-            if stream_type in ['hls', 'dash'] and not self.is_inputstream_available():
-                self.notify_inputstream_missing()
-                return
-            if stream_type == 'mp4' and not self.is_ffmpegdirect_available():
-                self.notify_ffmpegdirect_missing()
-                return
             self.stop_if_playing()
             showtitle = video_title
             episode_title = video_title
@@ -603,7 +538,6 @@ class thunder(myAddon):
             if not stream:
                 self.notify_no_sources()
                 return
-            stream_type = self.get_stream_type(stream)
             list_item = xbmcgui.ListItem(label=episode_title if season and episode else video_title)
             list_item.setArt({'thumb': iconimage, 'icon': iconimage, 'fanart': fanart})
             info_tag = list_item.getVideoInfoTag()
@@ -620,18 +554,6 @@ class thunder(myAddon):
             list_item.setContentLookup(False)
             if sub:
                 list_item.setSubtitles([sub])
-            if stream_type in ['hls', 'dash']:
-                list_item.setProperty('inputstream', 'inputstream.adaptive')
-                list_item.setMimeType('application/x-mpegURL' if stream_type == 'hls' else 'application/dash+xml')
-                if '|' in stream:
-                    stream, strhdr = stream.split('|', 1)
-                    list_item.setProperty('inputstream.adaptive.stream_headers', strhdr)
-                    list_item.setProperty('inputstream.adaptive.common_headers', strhdr)
-                    list_item.setProperty('inputstream.adaptive.manifest_headers', strhdr)
-                    list_item.setProperty('inputstream.adaptive.stream_params', strhdr)
-            elif stream_type == 'mp4':
-                list_item.setProperty('inputstream', 'inputstream.ffmpegdirect')
-                list_item.setMimeType('video/mp4')
             list_item.setPath(stream)
             xbmc.Player().play(stream, list_item)
         except Exception:
