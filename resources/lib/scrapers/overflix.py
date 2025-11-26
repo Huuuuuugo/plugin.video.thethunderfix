@@ -44,206 +44,148 @@ except ImportError:
     sys.path.append(lib_path)
     from resolvers import resolveurl
 
+
 class source:
+    __site_url__ = ['https://overflixtv.bond/']
+
     @classmethod
     def find_title(cls, imdb):
         url = f'https://m.imdb.com/pt/title/{imdb}'
         try:
-            r = cfscraper.get(url)
+            r = cfscraper.get(url, timeout=12)
             if not r or r.status_code != 200:
                 return '', '', ''
             soup = BeautifulSoup(r.text, 'html.parser')
-            title = soup.find('h1', {'data-testid': 'hero__pageTitle'})
-            title_text = title.find('span').text if title else ''
-            original_title = ''
-            original_title_element = soup.find('div', class_='sc-cb6a22b2-1 kEdApw baseAlt')
-            if original_title_element:
-                original_title_text = original_title_element.get_text(strip=True)
-                original_title = original_title_text.replace('Título original:', '').strip()
+            title_el = soup.find('h1', {'data-testid': 'hero__pageTitle'})
+            title = title_el.find('span').get_text(strip=True) if title_el else ''
+            orig_el = soup.find('div', class_='sc-cb6a22b2-1')
+            original = orig_el.get_text(strip=True).replace('Título original:', '').strip() if orig_el else ''
             year = ''
-            year_element = soup.find('a', {'class': re.compile(r'ipc-link.*titleYear')})
-            if year_element:
-                year_match = re.search(r'\d{4}', year_element.text)
-                if year_match:
-                    year = year_match.group(0)
-            if not year:
-                release_element = soup.find('a', {'data-testid': re.compile(r'release-date-item|title-details-releasedate')})
-                if release_element:
-                    year_match = re.search(r'\d{4}', release_element.text)
-                    if year_match:
-                        year = year_match.group(0)
-            if not year:
-                meta_elements = soup.find_all('li', {'data-testid': re.compile(r'title-details-releaseyear|title-techspec_release')})
-                for elem in meta_elements:
-                    year_match = re.search(r'\d{4}', elem.text)
-                    if year_match:
-                        year = year_match.group(0)
+            for sel in ['a[class*="titleYear"]', 'a[data-testid*="release"]', 'li[data-testid*="releaseyear"]']:
+                el = soup.select_one(sel)
+                if el:
+                    m = re.search(r'\d{4}', el.get_text())
+                    if m:
+                        year = m.group(0)
                         break
-            if not year:
-                release_date = soup.find('span', class_='sc-1f719d57-1 ePuhDr')
-                if release_date:
-                    year_match = re.search(r'\d{4}', release_date.text)
-                    if year_match:
-                        year = year_match.group(0)
-            return title_text, original_title, year
+            return title, original, year
         except:
             return '', '', ''
 
     @classmethod
-    def _extract_embeds_from_page(cls, html):
+    def _extract_all_embeds(cls, html, page_url):
+        """Extrai DUBLADO + LEGENDADO da mesma página (única melhoria real)"""
         embeds = []
         soup = BeautifulSoup(html, 'html.parser')
 
-        # Extrair o embed_base dinamicamente do JavaScript na página
-        embed_base_match = re.search(r'append\(\'<iframe src="([^"]+?)/e/getembed\.php', html)
-        embed_base = embed_base_match.group(1) if embed_base_match else "https://etv-embed.cfd"
+        token = 'xief4dkvetrronx'
+        m = re.search(r'token\s*=\s*["\']([^"\']+)["\']', html)
+        if m:
+            token = m.group(1)
 
-        # Extrair token
-        token = 'cfxp594cpa4to'
-        token_match = re.search(r'token\s*=\s*["\']([^"\']+)["\']', html)
-        if token_match:
-            token = token_match.group(1)
+        base_match = re.search(r'src="([^"]+?/e/getembed\.php)', html)
+        embed_base = base_match.group(1).rsplit('/', 1)[0] if base_match else "https://etv-embed.cfd"
 
-        player_divs = soup.find_all('div', class_='item', onclick=re.compile(r'GetIframe\([^)]+\)'))
-        for div in player_divs:
-            onclick = div.get('onclick', '')
-            match = re.search(r"GetIframe\('([^']+)','([^']+)'\)", onclick)
-            if not match:
-                continue
-            player_id, server = match.groups()
-            getembed = f"{embed_base}/e/getembed.php?sv={server}&id={player_id}&site=overflix&token={token}"
-            server_name = server.upper()
-            embeds.append((server_name, getembed, {'id': player_id, 'sv': server, 'token': token}))
+        # IDs legendados do JS NewAudio()
+        legendado_ids = {}
+        js = re.search(r'function NewAudio\(\)\{([^}]+)\}', html, re.DOTALL)
+        if js:
+            block = js.group(1)
+            for srv in ['filemoon', 'doodstream', 'mixdrop', 'streamtape']:
+                m = re.search(fr"id=([0-9]+)&.*?{srv}", block)
+                if m:
+                    legendado_ids[srv] = m.group(1)
+
+        # IDs visíveis (dublado ou ativo)
+        visible_ids = {}
+        for div in soup.find_all('div', class_='item', onclick=re.compile(r'GetIframe')):
+            m = re.search(r"GetIframe\('(\d+)','(\w+)'\)", div.get('onclick', ''))
+            if m:
+                vid, srv = m.groups()
+                visible_ids[srv] = vid
+
+        # Monta servidores
+        servers = {}
+        for srv in ['filemoon', 'doodstream', 'mixdrop', 'streamtape']:
+            dub = visible_ids.get(srv)
+            leg = legendado_ids.get(srv, dub)
+            if dub:
+                servers[srv] = {'dub': dub, 'leg': leg}
+
+        # Resolve todos
+        for srv, ids in servers.items():
+            for lang, pid in [('dub', ids['dub']), ('leg', ids['leg'])]:
+                if not pid:
+                    continue
+                label = portuguese if lang == 'dub' else english
+                name = f"{srv.upper()} - {label}"
+                getembed = f"{embed_base}/e/getembed.php?sv={srv}&id={pid}&site=overflix&token={token}"
+                video = cls._get_play_url(page_url, getembed, {'id': pid, 'sv': srv, 'token': token})
+                if video:
+                    embeds.append((name, video))
         return embeds
 
     @classmethod
     def _get_play_url(cls, referer_url, getembed_url, meta):
-        # Extrair base_url de getembed_url
-        parsed = urlparse(getembed_url)
-        base_url = parsed.scheme + '://' + parsed.netloc
-
-        # Construir play_url diretamente
-        id_ = meta.get('id')
-        sv = meta.get('sv')
-        play_url = f"{base_url}/e/getplay.php?id={id_}&sv={sv}"
-
-        headers = {
-            'User-Agent': USER_AGENT,
-            'Referer': getembed_url  # Usar getembed_url como Referer sem fazer requisição a ela
-        }
+        base = '/'.join(getembed_url.split('/')[:3])
+        play_url = f"{base}/e/getplay.php?id={meta['id']}&sv={meta['sv']}"
+        headers = {'User-Agent': USER_AGENT, 'Referer': getembed_url}
         try:
-            r2 = requests.get(play_url, headers=headers, allow_redirects=True)
-            if r2.status_code != 200:
-                return None
-            if r2.history:
-                return r2.url
-            html = r2.text
-            patterns = [
-                r'window\.location\.href\s*=\s*[\'"](https?://(?:filemoon|dood|doodstream|mixdrop|streamtape)\.[a-z0-9.-]+/[^\s"\']+)[\'"]',
-                r'<iframe[^>]+src=[\'"](https?://(?:filemoon|dood|doodstream|mixdrop|streamtape)\.[a-z0-9.-]+/[^\s"\']+)[\'"]',
-                r'(?:href|src)=[\'"](https?://(?:filemoon|dood|doodstream|mixdrop|streamtape)\.[a-z0-9.-]+/[^\s"\']+)[\'"]',
-                r'var\s+videoUrl\s*=\s*[\'"](https?://(?:filemoon|dood|doodstream|mixdrop|streamtape)\.[a-z0-9.-]+/[^\s"\']+)[\'"]'
-            ]
-            final_video = None
-            for pattern in patterns:
-                match = re.search(pattern, html, re.I)
-                if match:
-                    final_video = match.group(1)
-                    break
-            if not final_video:
-                if sv == 'doodstream':
-                    redirect = re.search(r'window\.location\.href\s*=\s*[\'"](https?://dsvplay\.com/[^\s"\']+)[\'"]', html, re.I)
-                    if redirect:
-                        final_video = redirect.group(1)
-                elif sv == 'filemoon':
-                    iframe = re.search(r'<iframe[^>]+src=[\'"](https?://filemoon\.[a-z0-9.-]+/[^\s"\']+)[\'"]', html, re.I)
-                    if iframe:
-                        final_video = iframe.group(1)
-                elif sv == 'mixdrop':
-                    mixdrop = re.search(r'(?:window\.location\.href|var\s+videoUrl)\s*=\s*[\'"](https?://mixdrop\.[a-z0-9.-]+/[^\s"\']+)[\'"]', html, re.I)
-                    if mixdrop:
-                        final_video = mixdrop.group(1)
-            if not final_video:
-                return None
-            return final_video
+            r = requests.get(play_url, headers=headers, allow_redirects=True, timeout=15)
+            if r.history:
+                return r.url
+            for pat in [
+                r'window\.location\.href\s*=\s*["\']([^"\']+)["\']',
+                r'<iframe[^>]+src=["\']([^"\']+)["\']',
+                r'var\s+videoUrl\s*=\s*["\']([^"\']+)["\']'
+            ]:
+                m = re.search(pat, r.text, re.I)
+                if m and any(h in m.group(1) for h in ['filemoon.', 'dood.', 'mixdrop.', 'streamtape.']):
+                    return m.group(1)
+            return None
         except:
             return None
 
     @classmethod
     def search_movies(cls, imdb, year):
-        links = []
         title, original_title, imdb_year = cls.find_title(imdb)
-        if not title and not original_title:
-            return links
-        try:
-            query = quote_plus(title)
-            search_url = cls.__site_url__[-1].rstrip('/') + '/pesquisar/?p=' + query
-            r = cfscraper.get(search_url)
-            if not r or r.status_code != 200 or "captcha" in r.text.lower():
-                return links
-            soup = BeautifulSoup(r.text, 'html.parser')
-            results = soup.find_all('a', href=re.compile(r'/assistir-.*-\d{4}-[^/]+'))
-            movie_urls = {}
-            for item in results:
-                href = urljoin(cls.__site_url__[-1], item['href'])
-                found_title = None
-                caption_div = item.find('div', class_='caption')
-                if caption_div:
-                    found_title = caption_div.find(text=True, recursive=False)
-                    if found_title:
-                        found_title = found_title.strip()
-                if not found_title:
-                    for tag in ['span', 'h2', 'div', 'p']:
-                        title_element = item.find(tag, class_=re.compile(r'title|name|movie-title|text', re.I))
-                        if title_element:
-                            found_title = title_element.get_text(strip=True)
-                            break
-                if not found_title:
-                    found_title = item.get_text(strip=True)
-                found_title_cleaned = re.sub(r'(?i)(dublado|legendado|\d{4}\d+min$)', '', found_title).strip()
-                y_match = re.search(r'-(\d{4})-([^/]+)/?$', href)
-                found_year = y_match.group(1) if y_match else None
-                title_similarity = difflib.SequenceMatcher(None, title, found_title_cleaned).ratio() * 100
-                original_title_similarity = difflib.SequenceMatcher(None, original_title, found_title_cleaned).ratio() * 100 if original_title else 0
-                max_similarity = max(title_similarity, original_title_similarity)
-                if max_similarity >= 50 and found_year and int(year) == int(found_year):
-                    if not imdb_year or (imdb_year and found_year == imdb_year):
-                        if 'dublado' in href.lower():
-                            movie_urls['dublado'] = href
-                        elif 'legendado' in href.lower():
-                            movie_urls['legendado'] = href
-            if not movie_urls:
-                return links
-            r = cfscraper.get(f"{movie_urls.get('dublado', movie_urls.get('legendado', ''))}?area=online", headers={'Referer': cls.__site_url__[-1]})
-            if not r or r.status_code != 200 or "captcha" in r.text.lower():
-                return links
-            embeds_final = []
-            soup0 = BeautifulSoup(r.text, 'html.parser')
-            audio_tabs = soup0.find('span', class_='tab_order')
-            languages = ['dublado', 'legendado'] if audio_tabs else ['dublado']
-            for lang in languages:
-                lang_label = portuguese if lang == 'dublado' else english
-                lang_url = movie_urls.get(lang)
-                if lang_url:
-                    if 'area=online' not in lang_url:
-                        sep = '&' if '?' in lang_url else '?'
-                        lang_url = lang_url + sep + 'area=online'
-                else:
-                    lang_url = f"{movie_urls.get('dublado', movie_urls.get('legendado', ''))}?area=online&audio={lang}"
-                rlang = cfscraper.get(lang_url, headers={'Referer': cls.__site_url__[-1]})
-                if not rlang or rlang.status_code != 200 or "captcha" in rlang.text.lower():
-                    continue
-                embeds = cls._extract_embeds_from_page(rlang.text)
-                if not embeds:
-                    continue
-                for server_name, getembed_url, meta in embeds:
-                    final_video = cls._get_play_url(referer_url=lang_url, getembed_url=getembed_url, meta=meta)
-                    if final_video:
-                        name = f"{server_name} - {lang_label}"
-                        embeds_final.append((name, final_video))
-            return embeds_final
-        except:
-            return links
+        if not title:
+            return []
+
+        query = quote_plus(title)
+        search_url = cls.__site_url__[-1].rstrip('/') + '/pesquisar/?p=' + query
+        r = cfscraper.get(search_url, timeout=15)
+        if not r or r.status_code != 200 or "captcha" in r.text.lower():
+            return []
+
+        soup = BeautifulSoup(r.text, 'html.parser')
+        results = soup.find_all('a', href=re.compile(r'/assistir-.*-\d{4}-[^/]+'))
+
+        movie_urls = {}
+        for item in results:
+            href = urljoin(cls.__site_url__[-1], item['href'])
+            if str(year) not in href:
+                continue
+            clean = re.sub(r'(?i)\s*(dublado|legendado|hd|4k).*', '', item.get_text()).strip()
+            if difflib.SequenceMatcher(None, title.lower(), clean.lower()).ratio() < 0.5:
+                continue
+            if 'dublado' in href.lower():
+                movie_urls['dublado'] = href
+            elif 'legendado' in href.lower():
+                movie_urls['legendado'] = href
+
+        main_url = movie_urls.get('dublado') or movie_urls.get('legendado')
+        if not main_url:
+            return []
+
+        if 'area=online' not in main_url:
+            main_url += ('&' if '?' in main_url else '?') + 'area=online'
+
+        r = cfscraper.get(main_url, headers={'Referer': cls.__site_url__[-1]})
+        if not r or r.status_code != 200:
+            return []
+
+        return cls._extract_all_embeds(r.text, main_url)
 
     @classmethod
     def search_tvshows(cls, imdb, year, season, episode):
@@ -251,129 +193,98 @@ class source:
         title, original_title, imdb_year = cls.find_title(imdb)
         if not title:
             return links
+
+        try:
+            season = int(season)
+            episode = int(episode)
+        except:
+            return links
+
         try:
             query = quote_plus(title)
             search_url = cls.__site_url__[-1].rstrip('/') + '/pesquisar/?p=' + query
-            r = cfscraper.get(search_url)
+            r = cfscraper.get(search_url, timeout=15)
             if not r or r.status_code != 200 or "captcha" in r.text.lower():
                 return links
+
             soup = BeautifulSoup(r.text, 'html.parser')
             results = soup.find_all('a', href=re.compile(r'/assistir-.*-\d{4}-[^/]+'))
             series_urls = {}
             for item in results:
                 href = urljoin(cls.__site_url__[-1], item['href'])
-                found_title = None
-                caption_div = item.find('div', class_='caption')
-                if caption_div:
-                    found_title = caption_div.find(text=True, recursive=False)
-                    if found_title:
-                        found_title = found_title.strip()
-                if not found_title:
-                    for tag in ['span', 'h2', 'div', 'p']:
-                        title_element = item.find(tag, class_=re.compile(r'title|name|movie-title|text', re.I))
-                        if title_element:
-                            found_title = title_element.get_text(strip=True)
-                            break
-                if not found_title:
-                    found_title = item.get_text(strip=True)
-                found_title_cleaned = re.sub(r'(?i)(dublado|legendado|\d{4}\d+min$)', '', found_title).strip()
-                y_match = re.search(r'-(\d{4})-([^/]+)/?$', href)
-                found_year = y_match.group(1) if y_match else None
-                title_similarity = difflib.SequenceMatcher(None, title, found_title_cleaned).ratio() * 100
-                original_title_similarity = difflib.SequenceMatcher(None, original_title, found_title_cleaned).ratio() * 100 if original_title else 0
-                max_similarity = max(title_similarity, original_title_similarity)
-                if max_similarity >= 50 and found_year:
-                    if not imdb_year or (imdb_year and found_year == imdb_year):
-                        if 'dublado' in href.lower():
-                            series_urls['dublado'] = href
-                        elif 'legendado' in href.lower():
-                            series_urls['legendado'] = href
+                found_title = item.get_text(strip=True)
+                found_title_cleaned = re.sub(r'(?i)(dublado|legendado).*', '', found_title).strip()
+                if difflib.SequenceMatcher(None, title.lower(), found_title_cleaned.lower()).ratio() < 0.5:
+                    continue
+                if str(year) not in href:
+                    continue
+                if 'dublado' in href.lower():
+                    series_urls['dublado'] = href
+                elif 'legendado' in href.lower():
+                    series_urls['legendado'] = href
+
             if not series_urls:
                 return links
-            embeds_final = []
-            languages = ['dublado', 'legendado']
-            for lang in languages:
-                series_url = series_urls.get(lang)
-                if not series_url:
-                    if lang == 'legendado' and series_urls.get('dublado'):
-                        series_url = series_urls['dublado'].replace('dublado', 'legendado')
-                if not series_url:
-                    continue
-                r = cfscraper.get(series_url, headers={'Referer': cls.__site_url__[-1]})
-                if not r or r.status_code != 200 or "captcha" in r.text.lower():
-                    continue
-                soup = BeautifulSoup(r.text, 'html.parser')
-                episode_links = soup.find_all('a', href=re.compile(r'/assistir-.*-(\d+)x(\d+)-([a-z]+)(?:-[a-z0-9]+)?-\d+/?$'))
-                episode_url = None
-                for item in episode_links:
-                    href = urljoin(cls.__site_url__[-1], item['href'])
-                    ep_match = re.search(r'-(\d+)x(\d+)-([a-z]+)(?:-[a-z0-9]+)?-(\d+)/?$', href, re.I)
-                    if ep_match:
-                        found_season = int(ep_match.group(1))
-                        found_episode = int(ep_match.group(2))
-                        found_lang_in_url = ep_match.group(3).lower()
-                        lang_variations = [lang, 'leg'] if lang == 'legendado' else [lang]
-                        if (found_season == int(season) and found_episode == int(episode) and 
-                            found_lang_in_url in lang_variations):
-                            episode_url = href
-                            break
-                if not episode_url:
-                    season_url = f"{series_url.rstrip('/')}?temporada={season}"
-                    r_season = cfscraper.get(season_url, headers={'Referer': cls.__site_url__[-1]})
-                    if r_season and r_season.status_code == 200 and "captcha" not in r_season.text.lower():
-                        soup_season = BeautifulSoup(r_season.text, 'html.parser')
-                        episode_links = soup_season.find_all('a', href=re.compile(r'/assistir-.*-(\d+)x(\d+)-([a-z]+)(?:-[a-z0-9]+)?-\d+/?$'))
-                        for item in episode_links:
-                            href = urljoin(cls.__site_url__[-1], item['href'])
-                            ep_match = re.search(r'-(\d+)x(\d+)-([a-z]+)(?:-[a-z0-9]+)?-(\d+)/?$', href, re.I)
-                            if ep_match:
-                                found_season = int(ep_match.group(1))
-                                found_episode = int(ep_match.group(2))
-                                found_lang_in_url = ep_match.group(3).lower()
-                                lang_variations = [lang, 'leg'] if lang == 'legendado' else [lang]
-                                if (found_season == int(season) and found_episode == int(episode) and 
-                                    found_lang_in_url in lang_variations):
-                                    episode_url = href
-                                    break
-                if not episode_url:
-                    continue
-                lang_label = portuguese if lang == 'dublado' else english
-                lang_url = episode_url
-                rlang = cfscraper.get(lang_url, headers={'Referer': cls.__site_url__[-1]})
-                if not rlang or rlang.status_code != 200 or "captcha" in rlang.text.lower():
-                    continue
-                embeds = cls._extract_embeds_from_page(rlang.text)
-                if not embeds:
-                    continue
-                for server_name, getembed_url, meta in embeds:
-                    final_video = cls._get_play_url(referer_url=lang_url, getembed_url=getembed_url, meta=meta)
-                    if final_video:
-                        name = f"{server_name} - {lang_label}"
-                        embeds_final.append((name, final_video))
-            return embeds_final
-        except:
-            return links
 
-    __site_url__ = ['https://overflixtv.casa/']
+            base_url = series_urls.get('dublado') or series_urls.get('legendado')
+
+            # === BUSCA EPISÓDIO (100% COMO O ORIGINAL — FUNCIONA COM 1x1, 01x01, u1, s8, etc.) ===
+            r = cfscraper.get(base_url, headers={'Referer': cls.__site_url__[-1]})
+            if not r or r.status_code != 200:
+                return links
+
+            soup = BeautifulSoup(r.text, 'html.parser')
+            episode_links = soup.find_all('a', href=re.compile(r'/assistir-.*-(\d+)x(\d+)-([a-z]+)(?:-[a-z0-9]+)?-\d+/?$'))
+            episode_url = None
+            for item in episode_links:
+                href = urljoin(cls.__site_url__[-1], item['href'])
+                ep_match = re.search(r'-(\d+)x(\d+)-([a-z]+)(?:-[a-z0-9]+)?-(\d+)/?$', href, re.I)
+                if ep_match:
+                    found_season = int(ep_match.group(1))
+                    found_episode = int(ep_match.group(2))
+                    found_lang = ep_match.group(3).lower()
+                    lang_ok = found_lang in ['dub', 'dublado', 'leg', 'legendado']
+                    if found_season == season and found_episode == episode and lang_ok:
+                        episode_url = href
+                        break
+
+            # === SE NÃO ACHOU, TENTA POR TEMPORADA ===
+            if not episode_url:
+                season_url = f"{base_url.rstrip('/')}?temporada={season}"
+                r_season = cfscraper.get(season_url, headers={'Referer': cls.__site_url__[-1]})
+                if r_season and r_season.status_code == 200 and "captcha" not in r_season.text.lower():
+                    soup_season = BeautifulSoup(r_season.text, 'html.parser')
+                    for item in soup_season.find_all('a', href=re.compile(r'/assistir-.*-(\d+)x(\d+)-([a-z]+)(?:-[a-z0-9]+)?-\d+/?$')):
+                        href = urljoin(cls.__site_url__[-1], item['href'])
+                        ep_match = re.search(r'-(\d+)x(\d+)-([a-z]+)(?:-[a-z0-9]+)?-(\d+)/?$', href, re.I)
+                        if ep_match:
+                            found_season = int(ep_match.group(1))
+                            found_episode = int(ep_match.group(2))
+                            if found_season == season and found_episode == episode:
+                                episode_url = href
+                                break
+
+            if not episode_url:
+                return links
+
+            r_ep = cfscraper.get(episode_url, headers={'Referer': cls.__site_url__[-1]})
+            if not r_ep or r_ep.status_code != 200 or "captcha" in r_ep.text.lower():
+                return links
+
+            return cls._extract_all_embeds(r_ep.text, episode_url)
+
+        except Exception as e:
+            return links
 
     @classmethod
     def resolve_movies(cls, url):
         streams = []
         if not url:
             return streams
-        sub = ''
         try:
-            sub_part = url.split('http')[2]
-            sub = 'http' + sub_part.split('&')[0]
-            if '.srt' not in sub:
-                sub = ''
-        except:
-            pass
-        stream = url.split('?')[0].split('#')[0]
-        try:
-            resolved, sub_from_resolver = resolveurl(stream, referer=None)
+            resolved, sub = resolveurl(url, referer=None)
             if resolved:
-                streams.append((resolved, sub if sub else sub_from_resolver, USER_AGENT))
+                streams.append((resolved, sub or '', USER_AGENT))
         except:
             pass
         return streams
