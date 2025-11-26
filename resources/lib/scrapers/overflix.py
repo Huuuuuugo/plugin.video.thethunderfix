@@ -72,7 +72,6 @@ class source:
         except:
             return '', '', ''
 
-
     @classmethod
     def _extract_all_embeds(cls, html, page_url):
         embeds = []
@@ -121,7 +120,6 @@ class source:
                     embeds.append((name, video))
         return embeds
 
-
     @classmethod
     def _get_play_url(cls, referer_url, getembed_url, meta):
         base = '/'.join(getembed_url.split('/')[:3])
@@ -143,7 +141,6 @@ class source:
         except:
             return None
 
-
     @classmethod
     def search_movies(cls, imdb, year):
         title, original_title, imdb_year = cls.find_title(imdb)
@@ -163,24 +160,34 @@ class source:
 
         for item in results:
             href = urljoin(cls.__site_url__[-1], item['href'])
-            clean = re.sub(r'(?i)(dublado|legendado|hd|4k).*', '', item.get_text()).strip()
-            similarity = difflib.SequenceMatcher(None, title.lower(), clean.lower()).ratio()
-            if similarity < 0.45:
-                continue
 
-            href_l = href.lower()
-            if 'dublado' in href_l:
-                movie_urls['dublado'] = href
-            elif 'legendado' in href_l:
-                movie_urls['legendado'] = href
-            else:
-                movie_urls.setdefault('dublado', href)
+            # Título exibido no resultado da busca
+            found_title = item.get_text(strip=True)
+            found_title_cleaned = re.sub(r'(?i)(dublado|legendado|\d{4}\d+min$)', '', found_title).strip()
+
+            # Extrai ano da URL
+            y_match = re.search(r'-(\d{4})-([^/]+)/?$', href)
+            found_year = y_match.group(1) if y_match else None
+
+            # Similaridade (igual ao original que funcionava)
+            title_sim = difflib.SequenceMatcher(None, title.lower(), found_title_cleaned.lower()).ratio() * 100
+            orig_sim = difflib.SequenceMatcher(None, original_title.lower(), found_title_cleaned.lower()).ratio() * 100 if original_title else 0
+            max_similarity = max(title_sim, orig_sim)
+
+            # Filtro exatamente como no original: >= 50% + ano tem que bater
+            if max_similarity >= 50 and found_year and int(year) == int(found_year):
+                href_l = href.lower()
+                if 'dublado' in href_l:
+                    movie_urls['dublado'] = href
+                elif 'legendado' in href_l:
+                    movie_urls['legendado'] = href
+                else:
+                    movie_urls.setdefault('dublado', href)
 
         if not movie_urls:
             return []
 
         main_url = movie_urls.get('dublado') or movie_urls.get('legendado')
-
         if 'area=online' not in main_url:
             main_url += ('&' if '?' in main_url else '?') + 'area=online'
 
@@ -189,7 +196,6 @@ class source:
             return []
 
         return cls._extract_all_embeds(r.text, main_url)
-
 
     @classmethod
     def search_tvshows(cls, imdb, year, season, episode):
@@ -216,18 +222,24 @@ class source:
 
         for item in results:
             href = urljoin(cls.__site_url__[-1], item['href'])
-            clean = re.sub(r'(?i)(dublado|legendado|hd|4k).*', '', item.get_text()).strip()
-            similarity = difflib.SequenceMatcher(None, title.lower(), clean.lower()).ratio()
-            if similarity < 0.45:
-                continue
+            found_title = item.get_text(strip=True)
+            found_title_cleaned = re.sub(r'(?i)(dublado|legendado|\d{4}\d+min$)', '', found_title).strip()
 
-            href_l = href.lower()
-            if 'dublado' in href_l:
-                series_urls['dublado'] = href
-            elif 'legendado' in href_l:
-                series_urls['legendado'] = href
-            else:
-                series_urls.setdefault('dublado', href)
+            y_match = re.search(r'-(\d{4})-([^/]+)/?$', href)
+            found_year = y_match.group(1) if y_match else None
+
+            title_sim = difflib.SequenceMatcher(None, title.lower(), found_title_cleaned.lower()).ratio() * 100
+            orig_sim = difflib.SequenceMatcher(None, original_title.lower(), found_title_cleaned.lower()).ratio() * 100 if original_title else 0
+            max_similarity = max(title_sim, orig_sim)
+
+            if max_similarity >= 50 and found_year and int(year) == int(found_year):
+                href_l = href.lower()
+                if 'dublado' in href_l:
+                    series_urls['dublado'] = href
+                elif 'legendado' in href_l:
+                    series_urls['legendado'] = href
+                else:
+                    series_urls.setdefault('dublado', href)
 
         if not series_urls:
             return []
@@ -245,24 +257,21 @@ class source:
         for item in ep_links:
             href = urljoin(cls.__site_url__[-1], item['href'])
             m = re.search(r'-(\d+)x(\d+)-', href)
-            if m:
-                if int(m.group(1)) == season and int(m.group(2)) == episode:
-                    episode_url = href
-                    break
+            if m and int(m.group(1)) == season and int(m.group(2)) == episode:
+                episode_url = href
+                break
 
         if not episode_url:
             season_url = f"{base_url.rstrip('/')}?temporada={season}"
             r2 = cfscraper.get(season_url, headers={'Referer': cls.__site_url__[-1]})
             if r2 and r2.status_code == 200:
                 soup2 = BeautifulSoup(r2.text, 'html.parser')
-                ep_links = soup2.find_all('a', href=re.compile(r'/assistir-.*-(\d+)x(\d+)-'))
-                for item in ep_links:
+                for item in soup2.find_all('a', href=re.compile(r'/assistir-.*-(\d+)x(\d+)-')):
                     href = urljoin(cls.__site_url__[-1], item['href'])
                     m = re.search(r'-(\d+)x(\d+)-', href)
-                    if m:
-                        if int(m.group(1)) == season and int(m.group(2)) == episode:
-                            episode_url = href
-                            break
+                    if m and int(m.group(1)) == season and int(m.group(2)) == episode:
+                        episode_url = href
+                        break
 
         if not episode_url:
             return []
@@ -272,7 +281,6 @@ class source:
             return []
 
         return cls._extract_all_embeds(r.text, episode_url)
-
 
     @classmethod
     def resolve_movies(cls, url):
