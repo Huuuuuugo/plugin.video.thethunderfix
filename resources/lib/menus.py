@@ -92,7 +92,7 @@ class thunder(myAddon):
                 li.setSubtitles([subtitles])
             li.setPath(url)
             xbmc.Player().play(url, li)
-        except Exception:
+        except Exception as e:
             self.notify(f"{AutoTranslate.language('Error trying to play')}: {e}")
 
     def is_auto_play_enabled(self):
@@ -114,6 +114,7 @@ class thunder(myAddon):
             for entry in menus_links:
                 lbl = (entry[0] or "") if isinstance(entry, (list, tuple)) and len(entry) > 0 else ""
                 (preferred_links if preferred_lang and preferred_lang in lbl.upper() else other_links).append(entry)
+
             def normalize_links(links):
                 normalized = []
                 for entry in links:
@@ -136,9 +137,11 @@ class thunder(myAddon):
                     hostname = (parsed.hostname or "").upper() if parsed.hostname else ""
                     normalized.append({'label': lbl, 'label_u': lbl_u, 'url': url, 'decoded_url': decoded, 'hostname': hostname})
                 return normalized
+
             norm_pref = normalize_links(preferred_links)
             norm_other = normalize_links(other_links)
             providers = ["MIXDROP", "DOODSTREAM", "STREAMTAPE", "FILEMOON", "WAREZCDN"]
+
             def attempt_list(norm_links):
                 tried_urls = set()
                 for provider in providers:
@@ -166,11 +169,12 @@ class thunder(myAddon):
                     except Exception:
                         continue
                 return None, None
+
             stream, sub = attempt_list(norm_pref)
             if stream:
                 return stream, sub
             return attempt_list(norm_other)
-        except Exception:
+        except Exception as e:
             return None, None
 
     def auto_play_preferred_language(self, imdb, year, season, episode, video_title, genre, iconimage, fanart, description):
@@ -215,7 +219,7 @@ class thunder(myAddon):
             xbmc.Player().play(stream, list_item)
             return True
 
-        except Exception:
+        except Exception as e:
             self.notify(f"{AutoTranslate.language('Error trying to auto-play')}: {e}")
             return False
 
@@ -433,7 +437,7 @@ class thunder(myAddon):
                         'mediatype': 'season'
                     }, folder=True)
                 self.end()
-        except Exception:
+        except Exception as e:
             self.notify(AutoTranslate.language("Failed to load details"))
 
     def season_tvshow(self, video_id, year, season):
@@ -444,7 +448,7 @@ class thunder(myAddon):
             show_src = httpclient.open_season_api(video_id)
             imdb = show_src.get('external_ids', {}).get('imdb_id', '') or ''
             title_show = show_src.get('name') or show_src.get('title') or ''
-        except Exception:
+        except Exception as e:
             imdb = ''
             title_show = ''
         src = httpclient.show_episode_api(video_id, season)
@@ -519,7 +523,7 @@ class thunder(myAddon):
                     else:
                         show_src = httpclient.open_movie_api(imdb)
                         description = show_src.get('overview', description) or description
-                except Exception:
+                except Exception as e:
                     pass
             self.stop_if_playing()
             showtitle = video_title
@@ -532,7 +536,7 @@ class thunder(myAddon):
                     episode_title = f"{AutoTranslate.language('Episode')} {episode}"
             try:
                 stream, sub = sources.select_resolver(url, season, episode)
-            except Exception:
+            except Exception as e:
                 self.notify(AutoTranslate.language('Failed to resolve link'))
                 return
             if not stream:
@@ -556,5 +560,5 @@ class thunder(myAddon):
                 list_item.setSubtitles([sub])
             list_item.setPath(stream)
             xbmc.Player().play(stream, list_item)
-        except Exception:
+        except Exception as e:
             self.notify(f"{AutoTranslate.language('Error trying to play')}: {e}")
