@@ -52,7 +52,7 @@ class source:
     def find_title(cls, imdb):
         url = f'https://m.imdb.com/pt/title/{imdb}'
         try:
-            r = cfscraper.get(url, timeout=12)
+            r = cfscraper.get(url)
             if not r or r.status_code != 200:
                 return '', '', ''
             soup = BeautifulSoup(r.text, 'html.parser')
@@ -126,7 +126,7 @@ class source:
         play_url = f"{base}/e/getplay.php?id={meta['id']}&sv={meta['sv']}"
         headers = {'User-Agent': USER_AGENT, 'Referer': getembed_url}
         try:
-            r = requests.get(play_url, headers=headers, allow_redirects=True, timeout=15)
+            r = requests.get(play_url, headers=headers, allow_redirects=True)
             if r.history:
                 return r.url
             for pat in [
@@ -149,7 +149,7 @@ class source:
 
         query = quote_plus(title)
         search_url = cls.__site_url__[-1].rstrip('/') + '/pesquisar/?p=' + query
-        r = cfscraper.get(search_url, timeout=15)
+        r = cfscraper.get(search_url)
         if not r or r.status_code != 200 or "captcha" in r.text.lower():
             return []
 
@@ -211,7 +211,7 @@ class source:
 
         query = quote_plus(title)
         search_url = cls.__site_url__[-1].rstrip('/') + '/pesquisar/?p=' + query
-        r = cfscraper.get(search_url, timeout=15)
+        r = cfscraper.get(search_url)
         if not r or r.status_code != 200:
             return []
 

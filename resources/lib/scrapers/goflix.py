@@ -39,7 +39,7 @@ class source:
             if not imdb.startswith("tt"):
                 imdb = "tt" + imdb.lstrip("t0")
             url = f"https://m.imdb.com/title/{imdb}/"
-            r = cfscraper.get(url, headers={"User-Agent": USER_AGENT}, timeout=20)
+            r = cfscraper.get(url, headers={"User-Agent": USER_AGENT})
             if r.status_code != 200:
                 return None, None
             soup = BeautifulSoup(r.text, "html.parser")
@@ -61,7 +61,7 @@ class source:
             if cvalue:
                 page = f"https://fembed.sx/e/{share_id}/{cvalue}"
 
-            r0 = cfscraper.get(page, headers={"User-Agent": USER_AGENT}, timeout=25)
+            r0 = cfscraper.get(page, headers={"User-Agent": USER_AGENT})
             if not r0.ok:
                 return None
 
@@ -74,7 +74,7 @@ class source:
 
             pdata = {"action": "getPlayer", "lang": lang, "key": base64.b64encode(b"0").decode()}
 
-            r1 = cfscraper.post(api_url, data=pdata, headers={"Referer": page}, cookies=cookies, timeout=25)
+            r1 = cfscraper.post(api_url, data=pdata, headers={"Referer": page}, cookies=cookies)
             if not r1.ok:
                 return None
 
@@ -89,7 +89,7 @@ class source:
 
             r2 = cfscraper.get(getads,
                                headers={"Referer": page, "X-Requested-With": "XMLHttpRequest"},
-                               cookies=cookies, timeout=25)
+                               cookies=cookies)
             if not r2.ok:
                 return None
 
@@ -114,7 +114,7 @@ class source:
         if not pt:
             return []
 
-        r = cfscraper.get(f"https://goflixy.lol/buscar?q={quote_plus(pt)}", headers={"User-Agent": USER_AGENT}, timeout=20)
+        r = cfscraper.get(f"https://goflixy.lol/buscar?q={quote_plus(pt)}", headers={"User-Agent": USER_AGENT})
         if not r.ok:
             return []
 
@@ -130,7 +130,7 @@ class source:
                 continue
 
             page = urljoin("https://goflixy.lol", a.get("href"))
-            r2 = cfscraper.get(page, headers={"User-Agent": USER_AGENT}, timeout=20)
+            r2 = cfscraper.get(page, headers={"User-Agent": USER_AGENT})
             if not r2.ok:
                 continue
 
@@ -171,7 +171,7 @@ class source:
         if not pt:
             return []
 
-        r = cfscraper.get(f"https://goflixy.lol/buscar?q={quote_plus(pt)}", headers={"User-Agent": USER_AGENT}, timeout=20)
+        r = cfscraper.get(f"https://goflixy.lol/buscar?q={quote_plus(pt)}", headers={"User-Agent": USER_AGENT})
         if not r.ok:
             return []
 
@@ -189,7 +189,7 @@ class source:
         if not serie_url:
             return []
 
-        r2 = cfscraper.get(serie_url, headers={"User-Agent": USER_AGENT}, timeout=20)
+        r2 = cfscraper.get(serie_url, headers={"User-Agent": USER_AGENT})
         if not r2.ok:
             return []
 

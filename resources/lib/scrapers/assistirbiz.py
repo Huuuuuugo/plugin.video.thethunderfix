@@ -47,7 +47,7 @@ class source:
     def find_title(cls, imdb):
         url = f'https://m.imdb.com/pt/title/{imdb}'
         try:
-            r = cfscraper.get(url, timeout=10)
+            r = cfscraper.get(url)
             if not r or r.status_code != 200:
                 return '', '', ''
             soup = BeautifulSoup(r.text, 'html.parser')
@@ -87,7 +87,7 @@ class source:
         ajax_url = urljoin(cls.__site_url__[-1], '/getepisodio')
         data = {'id': vid_id, 'token': vid_token}
         try:
-            r_ajax = cfscraper.post(ajax_url, data=data, headers=headers, timeout=10)
+            r_ajax = cfscraper.post(ajax_url, data=data, headers=headers)
         except Exception:
             return None
         if not r_ajax or r_ajax.status_code != 200:
@@ -132,7 +132,7 @@ class source:
     def _extract_players_from_page(cls, url):
         headers = {'User-Agent': USER_AGENT, 'Referer': url}
         try:
-            r = cfscraper.get(url, headers=headers, timeout=10)
+            r = cfscraper.get(url, headers=headers)
         except Exception:
             return None
         if not r or r.status_code != 200:
@@ -193,7 +193,7 @@ class source:
             titulo_busca = remover_acentos(title)
             query = quote_plus(titulo_busca)
             search_url = cls.__site_url__[-1].rstrip('/') + f'/busca?q={query}'
-            r = cfscraper.get(search_url, timeout=10)
+            r = cfscraper.get(search_url)
             if not r or r.status_code != 200:
                 return links
             soup = BeautifulSoup(r.text, 'html.parser')
@@ -212,7 +212,7 @@ class source:
                     break
             if not movie_url:
                 return links
-            r_movie = cfscraper.get(movie_url, timeout=10)
+            r_movie = cfscraper.get(movie_url)
             if not r_movie or r_movie.status_code != 200:
                 return links
             html = r_movie.text
@@ -254,7 +254,7 @@ class source:
             titulo_busca = remover_acentos(title or original_title)
             query = quote_plus(titulo_busca)
             search_url = cls.__site_url__[-1].rstrip('/') + f'/busca?q={query}'
-            r = cfscraper.get(search_url, timeout=10)
+            r = cfscraper.get(search_url)
             if not r or r.status_code != 200:
                 return links
             soup = BeautifulSoup(r.text, 'html.parser')
@@ -274,7 +274,7 @@ class source:
             if not series_url:
                 return links
             season_url = f"{series_url}/temporada-{season}"
-            r_season = cfscraper.get(season_url, timeout=10)
+            r_season = cfscraper.get(season_url)
             if not r_season or r_season.status_code != 200:
                 return links
             soup_season = BeautifulSoup(r_season.text, 'html.parser')
