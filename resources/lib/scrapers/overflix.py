@@ -74,7 +74,6 @@ class source:
 
     @classmethod
     def _extract_all_embeds(cls, html, page_url):
-        embeds = []
         soup = BeautifulSoup(html, 'html.parser')
 
         token = 'xief4dkvetrronx'
@@ -108,17 +107,28 @@ class source:
             if dub:
                 servers[srv] = {'dub': dub, 'leg': leg}
 
+        dublado = []
+        legendado = []
+
         for srv, ids in servers.items():
-            for lang, pid in [('dub', ids['dub']), ('leg', ids['leg'])]:
-                if not pid:
-                    continue
-                label = portuguese if lang == 'dub' else english
-                name = f"{srv.upper()} - {label}"
+
+            pid = ids.get('dub')
+            if pid:
+                name = f"{srv.upper()} - {portuguese}"
                 getembed = f"{embed_base}/e/getembed.php?sv={srv}&id={pid}&site=overflix&token={token}"
                 video = cls._get_play_url(page_url, getembed, {'id': pid, 'sv': srv, 'token': token})
                 if video:
-                    embeds.append((name, video))
-        return embeds
+                    dublado.append((name, video))
+
+            pid = ids.get('leg')
+            if pid:
+                name = f"{srv.upper()} - {english}"
+                getembed = f"{embed_base}/e/getembed.php?sv={srv}&id={pid}&site=overflix&token={token}"
+                video = cls._get_play_url(page_url, getembed, {'id': pid, 'sv': srv, 'token': token})
+                if video:
+                    legendado.append((name, video))
+
+        return dublado + legendado
 
     @classmethod
     def _get_play_url(cls, referer_url, getembed_url, meta):
@@ -161,20 +171,16 @@ class source:
         for item in results:
             href = urljoin(cls.__site_url__[-1], item['href'])
 
-            # Título exibido no resultado da busca
             found_title = item.get_text(strip=True)
             found_title_cleaned = re.sub(r'(?i)(dublado|legendado|\d{4}\d+min$)', '', found_title).strip()
 
-            # Extrai ano da URL
             y_match = re.search(r'-(\d{4})-([^/]+)/?$', href)
             found_year = y_match.group(1) if y_match else None
 
-            # Similaridade (igual ao original que funcionava)
             title_sim = difflib.SequenceMatcher(None, title.lower(), found_title_cleaned.lower()).ratio() * 100
             orig_sim = difflib.SequenceMatcher(None, original_title.lower(), found_title_cleaned.lower()).ratio() * 100 if original_title else 0
             max_similarity = max(title_sim, orig_sim)
 
-            # Filtro exatamente como no original: >= 50% + ano tem que bater
             if max_similarity >= 50 and found_year and int(year) == int(found_year):
                 href_l = href.lower()
                 if 'dublado' in href_l:
