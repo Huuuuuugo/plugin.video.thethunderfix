@@ -18,11 +18,9 @@ try:
 except ImportError:
     xbmc = xbmcgui = xbmcvfs = xbmcaddon = None
 
-
 # --- Utilidades ---
 def is_kodi():
     return xbmc is not None and xbmcgui is not None
-
 
 def notify(title, message, duration=3000):
     try:
@@ -33,7 +31,6 @@ def notify(title, message, duration=3000):
     except Exception:
         print(f"[{title}] {message}")
 
-
 def log(msg):
     try:
         if is_kodi():
@@ -43,10 +40,8 @@ def log(msg):
     except Exception:
         print(f"[thethunder][cache_manager] {msg}")
 
-
 # --- Diretório de Cache ---
 def get_cache_dir():
-    """Retorna diretório de cache do thethunder (Kodi ou standalone)."""
     if is_kodi():
         try:
             addon = xbmcaddon.Addon("plugin.video.thethunder")
@@ -55,69 +50,45 @@ def get_cache_dir():
         except Exception:
             pass
 
-    # Fallback fora do Kodi
-    if os.name == "nt":  # Windows
+    if os.name == "nt":
         base = os.getenv("APPDATA", os.path.expanduser("~"))
-    elif sys.platform == "darwin":  # macOS
+    elif sys.platform == "darwin":
         base = os.path.expanduser("~/Library/Caches")
-    else:  # Linux / Android
+    else:
         base = os.getenv("XDG_CACHE_HOME", os.path.expanduser("~/.cache"))
 
     return os.path.join(base, "thethunder", "cache")
 
-
-def ensure_dir(path):
-    try:
-        if is_kodi() and xbmcvfs:
-            if not xbmcvfs.exists(path):
-                xbmcvfs.mkdirs(path)
-        else:
-            os.makedirs(path, exist_ok=True)
-    except Exception as e:
-        log(f"Erro ao criar diretório: {e}")
-
+def get_cache_db_path():
+    return os.path.join(get_cache_dir(), "cache.db")
 
 # --- Operações de Cache ---
-def _list_cache_files(path):
-    files = []
-    try:
-        if is_kodi() and xbmcvfs:
-            _, listing = xbmcvfs.listdir(path)
-            files = [os.path.join(path, entry) for entry in listing]
-        else:
-            for root, _, filenames in os.walk(path):
-                for name in filenames:
-                    files.append(os.path.join(root, name))
-    except Exception as e:
-        log(f"Erro ao listar cache: {e}")
-    return files
-
-
-def _delete_file(filepath):
-    try:
-        if is_kodi() and xbmcvfs:
-            if xbmcvfs.exists(filepath):
-                xbmcvfs.delete(filepath)
-        else:
-            if os.path.exists(filepath):
-                os.remove(filepath)
-    except Exception as e:
-        log(f"Erro ao deletar {filepath}: {e}")
-
-
 def clear_cache():
     cache_dir = get_cache_dir()
-    ensure_dir(cache_dir)
+    db_path = get_cache_db_path()
 
-    files = _list_cache_files(cache_dir)
-    count = 0
-    for fpath in files:
-        _delete_file(fpath)
-        count += 1
+    deleted = False
+    if is_kodi() and xbmcvfs.exists(db_path):
+        xbmcvfs.delete(db_path)
+        deleted = True
+    elif os.path.exists(db_path):
+        try:
+            os.remove(db_path)
+            deleted = True
+        except Exception as e:
+            log(f"Erro ao remover cache.db: {e}")
 
-    notify("TheThunder", f"Cache limpo ({count} arquivos removidos)")
-    log(f"Cache limpo ({count} arquivos)")
+    # Remove também o diretório se estiver vazio (opcional)
+    try:
+        if is_kodi() and xbmcvfs.exists(cache_dir):
+            dirs, files = xbmcvfs.listdir(cache_dir)
+            if not dirs and not files:
+                xbmcvfs.rmdir(cache_dir, force=True)
+    except:
+        pass
 
+    notify("TheThunder", "Cache limpo com sucesso!" if deleted else "Nenhum cache encontrado")
+    log("Cache limpo")
 
 # --- Medição de tamanho ---
 def human_readable_size(size_bytes):
@@ -130,35 +101,26 @@ def human_readable_size(size_bytes):
         i += 1
     return f"{size_bytes:.2f} {units[i]}"
 
-
 def get_cache_size_local():
-    total_size = 0
-    cache_dir = get_cache_dir()
-    if is_kodi() and xbmcvfs and xbmcvfs.exists(cache_dir):
-        _, files = xbmcvfs.listdir(cache_dir)
-        for file in files:
-            try:
-                fpath = os.path.join(cache_dir, file)
-                stat = xbmcvfs.Stat(fpath)
-                total_size += stat.st_size()
-            except Exception:
-                pass
-    else:
-        for root, _, files in os.walk(cache_dir):
-            for file in files:
-                try:
-                    total_size += os.path.getsize(os.path.join(root, file))
-                except Exception:
-                    pass
-    return total_size
-
+    db_path = get_cache_db_path()
+    if is_kodi() and xbmcvfs.exists(db_path):
+        try:
+            stat = xbmcvfs.Stat(db_path)
+            return stat.st_size()
+        except:
+            return 0
+    elif os.path.exists(db_path):
+        try:
+            return os.path.getsize(db_path)
+        except:
+            return 0
+    return 0
 
 def show_cache():
     size = get_cache_size_local()
     size_str = human_readable_size(size)
-    notify("TheThunder", f"Tamanho atual do cache: {size_str}", 4000)
-    log(f"Tamanho atual do cache: {size_str}")
-
+    notify("TheThunder", f"Tamanho do cache: {size_str}", 4000)
+    log(f"Tamanho do cache: {size_str}")
 
 # --- Execução via RunScript ---
 if __name__ == "__main__":

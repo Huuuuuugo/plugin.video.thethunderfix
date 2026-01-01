@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-
 import os
 import re
 import sys
@@ -7,6 +6,7 @@ import xbmc
 import xbmcgui
 import xbmcvfs
 import xbmcaddon
+import xbmcplugin
 from datetime import datetime
 from kodi_helper import myAddon
 from resources.lib import httpclient, sources
@@ -14,6 +14,9 @@ from urllib.parse import urlparse, unquote, parse_qs
 from resources.lib.autotranslate import AutoTranslate
 
 TRANSLATE = xbmcvfs.translatePath
+
+def log(msg):
+    xbmc.log(f"[THUNDER ADDON] {msg}", level=xbmc.LOGINFO)
 
 class Donate(xbmcgui.WindowDialog):
     def __init__(self):
@@ -51,41 +54,19 @@ class thunder(myAddon):
     def notify_stream_unavailable(self):
         self.notify(AutoTranslate.language("Stream unavailable"))
 
-    def notify_inputstream_missing(self):
-        self.notify(AutoTranslate.language("InputStream Adaptive is required but not installed"))
-
-    def notify_ffmpegdirect_missing(self):
-        self.notify(AutoTranslate.language("InputStream FFMpeg Direct is required but not installed"))
-
-    def is_inputstream_available(self):
-        try:
-            return xbmc.getCondVisibility('System.HasAddon(inputstream.adaptive)')
-        except Exception:
-            return False
-
-    def is_ffmpegdirect_available(self):
-        try:
-            return xbmc.getCondVisibility('System.HasAddon(inputstream.ffmpegdirect)')
-        except Exception:
-            return False
-
-    def get_stream_type(self, url):
-        if not url:
-            return None
-        path = urlparse(url).path.lower()
-        if path.endswith('.m3u8'):
-            return 'hls'
-        elif path.endswith('.mpd'):
-            return 'dash'
-        elif path.endswith('.mp4'):
-            return 'mp4'
-        return None
-
     def get_preferred_language(self):
         try:
-            lang_pref = self.getSetting("preferred_language")
-            return AutoTranslate.language("Portuguese") if lang_pref == "0" else AutoTranslate.language("English")
-        except Exception:
+            addon = xbmcaddon.Addon()
+            valor = addon.getSetting("preferred_language")
+            log(f"[IDIOMA] Configuração lida → '{valor}'")
+            if valor == "0":
+                log("[IDIOMA] → DUBLADO selecionado")
+                return AutoTranslate.language("Portuguese")
+            else:
+                log("[IDIOMA] → LEGENDADO selecionado")
+                return AutoTranslate.language("English")
+        except Exception as e:
+            log(f"[IDIOMA] Erro ao ler configuração: {e} → usando DUBLADO como padrão")
             return AutoTranslate.language("Portuguese")
 
     def stop_if_playing(self):
@@ -98,13 +79,6 @@ class thunder(myAddon):
 
     def play(self, url, title, iconimage, fanart, description, subtitles=None):
         try:
-            stream_type = self.get_stream_type(url)
-            if stream_type in ['hls', 'dash'] and not self.is_inputstream_available():
-                self.notify_inputstream_missing()
-                return
-            if stream_type == 'mp4' and not self.is_ffmpegdirect_available():
-                self.notify_ffmpegdirect_missing()
-                return
             self.stop_if_playing()
             li = xbmcgui.ListItem(label=title)
             li.setArt({'icon': iconimage, 'thumb': iconimage, 'fanart': fanart})
@@ -115,134 +89,93 @@ class thunder(myAddon):
             li.setContentLookup(False)
             if subtitles:
                 li.setSubtitles([subtitles])
-            if stream_type in ['hls', 'dash']:
-                li.setProperty('inputstream', 'inputstream.adaptive')
-                li.setMimeType('application/x-mpegURL' if stream_type == 'hls' else 'application/dash+xml')
-                if '|' in url:
-                    url, strhdr = url.split('|', 1)
-                    li.setProperty('inputstream.adaptive.stream_headers', strhdr)
-                    li.setProperty('inputstream.adaptive.common_headers', strhdr)
-                    li.setProperty('inputstream.adaptive.manifest_headers', strhdr)
-                    li.setProperty('inputstream.adaptive.stream_params', strhdr)
-            elif stream_type == 'mp4':
-                li.setProperty('inputstream', 'inputstream.ffmpegdirect')
-                li.setMimeType('video/mp4')
             li.setPath(url)
             xbmc.Player().play(url, li)
-        except Exception:
+        except Exception as e:
             self.notify(f"{AutoTranslate.language('Error trying to play')}: {e}")
 
     def is_auto_play_enabled(self):
         try:
             addon = xbmcaddon.Addon()
-            return addon.getSetting("auto_play_enabled") == "true"
+            return xbmcaddon.Addon().getSetting("auto_play_enabled") == "true"
         except Exception:
             return False
 
-    def try_resolve_with_fallback(self, menus_links, season, episode):
-        try:
-            if not menus_links:
-                return None, None
-            try:
-                preferred_lang = (self.get_preferred_language() or "").upper()
-            except Exception:
-                preferred_lang = ""
-            preferred_links, other_links = [], []
-            for entry in menus_links:
-                lbl = (entry[0] or "") if isinstance(entry, (list, tuple)) and len(entry) > 0 else ""
-                (preferred_links if preferred_lang and preferred_lang in lbl.upper() else other_links).append(entry)
-            def normalize_links(links):
-                normalized = []
-                for entry in links:
-                    try:
-                        lbl, url = entry[0], entry[1]
-                    except Exception:
-                        continue
-                    lbl_u = (lbl or "").upper()
-                    raw = url or ""
-                    decoded = unquote(raw)
-                    parsed = urlparse(decoded)
-                    try:
-                        qs = parse_qs(parsed.query)
-                        inner = qs.get('url', [None])[0] or qs.get('u', [None])[0]
-                        if inner:
-                            decoded = unquote(inner)
-                            parsed = urlparse(decoded)
-                    except Exception:
-                        pass
-                    hostname = (parsed.hostname or "").upper() if parsed.hostname else ""
-                    normalized.append({'label': lbl, 'label_u': lbl_u, 'url': url, 'decoded_url': decoded, 'hostname': hostname})
-                return normalized
-            norm_pref = normalize_links(preferred_links)
-            norm_other = normalize_links(other_links)
-            providers = ["MIXDROP", "DOODSTREAM", "STREAMTAPE", "FILEMOON", "WAREZCDN"]
-            def attempt_list(norm_links):
-                tried_urls = set()
-                for provider in providers:
-                    candidates = [n for n in norm_links if provider in n['label_u'] or provider in n['hostname']]
-                    for c in candidates:
-                        decoded = c['decoded_url']
-                        if not decoded or decoded in tried_urls:
-                            continue
-                        tried_urls.add(decoded)
-                        try:
-                            stream, sub = sources.select_resolver(decoded, season, episode)
-                            if stream:
-                                return stream, sub
-                        except Exception:
-                            continue
-                for c in norm_links:
-                    decoded = c['decoded_url']
-                    if not decoded or decoded in tried_urls:
-                        continue
-                    tried_urls.add(decoded)
-                    try:
-                        stream, sub = sources.select_resolver(decoded, season, episode)
-                        if stream:
-                            return stream, sub
-                    except Exception:
-                        continue
-                return None, None
-            stream, sub = attempt_list(norm_pref)
-            if stream:
-                return stream, sub
-            return attempt_list(norm_other)
-        except Exception:
+    def try_resolve_with_fallback(self, menus_links, season=None, episode=None):
+        if not menus_links:
+            log("Nenhum link encontrado pelo scraper")
             return None, None
+        preferred_lang = self.get_preferred_language().upper()
+        log(f"Preferência de idioma: {preferred_lang}")
+        TOP_HOSTS = ["FILEMOON", "DOODSTREAM", "STREAMTAPE", "MIXDROP", "WAREZCDN"]
+        def get_priority_score(label, url=""):
+            label_u = (label or "").upper()
+            score = 0
+            if "DUBLADO" in preferred_lang or "PORTUGUÊS" in preferred_lang:
+                if any(x in label_u for x in ["DUBLADO", "DUB", "PT-BR", "PORTUGUÊS", "PTBR"]):
+                    score += 1000
+            else:
+                if any(x in label_u for x in ["LEGENDADO", "LEG", "SUB", "INGLÊS", "ENGLISH", "SUBTITLED"]):
+                    score += 1000
+            url_lower = url.lower() if url else ""
+            for i, host in enumerate(TOP_HOSTS):
+                if host in label_u or host.lower() in url_lower:
+                    score += (len(TOP_HOSTS) - i) * 10
+                    break
+            return score
+        sorted_links = sorted(menus_links, key=lambda x: get_priority_score(x[0], x[1]), reverse=True)
+        log(f"Total de links: {len(sorted_links)}. Iniciando autoplay otimizado...")
+        for i, (name, _) in enumerate(sorted_links[:12], 1):
+            score = get_priority_score(name, _)
+            lang = "DUBLADO" if score >= 1000 else "LEGENDADO"
+            log(f"  [{i:2d}] {name[:55]:55} → {score:4} pts ({lang})")
+        tried = set()
+        for name, url in sorted_links:
+            try:
+                decoded = unquote(url)
+                parsed = urlparse(decoded)
+                qs = parse_qs(parsed.query)
+                final_url = qs.get('url', [decoded])[0] or qs.get('u', [decoded])[0] or decoded
+                if final_url in tried:
+                    continue
+                tried.add(final_url)
+                log(f"Tentando → {name}")
+                stream, sub = sources.select_resolver(final_url, season, episode)
+                if stream:
+                    log(f"REPRODUZINDO → {name}")
+                    return stream, sub
+                else:
+                    log(f"Falhou → {name}")
+            except Exception as e:
+                log(f"Erro ao tentar {name}: {e}")
+                continue
+        log("Nenhum link resolveu")
+        return None, None
 
-    def auto_play_preferred_language(self, imdb, year, season, episode, video_title, genre, iconimage, fanart, description):
+    def auto_play_preferred_language(self, content_id, year, season, episode, video_title, genre, iconimage, fanart, description, is_anime='false'):
+        log(f"=== AUTOPLAY INICIADO === {video_title}")
         try:
-            menus_links = sources.show_content(imdb, year, season, episode)
+            if is_anime == 'true':
+                menus_links = sources.show_content_anime(content_id, year, season, episode)
+            else:
+                menus_links = sources.show_content(content_id, year, season, episode)
             if not menus_links:
                 self.notify_no_sources()
                 return False
-
             stream, sub = self.try_resolve_with_fallback(menus_links, season, episode)
             if not stream:
                 self.notify_stream_unavailable()
                 return False
-
-            stream_type = self.get_stream_type(stream)
-            if stream_type in ['hls', 'dash'] and not self.is_inputstream_available():
-                self.notify_inputstream_missing()
-                return False
-            if stream_type == 'mp4' and not self.is_ffmpegdirect_available():
-                self.notify_ffmpegdirect_missing()
-                return False
-
             self.stop_if_playing()
-            showtitle = video_title
-            episode_title = video_title
+            showtitle = episode_title = video_title
             if season and episode:
                 if " - " in video_title:
                     showtitle, episode_title = video_title.split(" - ", 1)
                 else:
-                    showtitle = video_title
                     episode_title = f"{AutoTranslate.language('Episode')} {episode}"
-
-            list_item = xbmcgui.ListItem(label=episode_title if season and episode else video_title)
-            list_item.setArt({'thumb': iconimage, 'icon': iconimage, 'fanart': fanart})
-            info_tag = list_item.getVideoInfoTag()
+            li = xbmcgui.ListItem(label=episode_title if season and episode else video_title)
+            li.setArt({'thumb': iconimage, 'icon': iconimage, 'fanart': fanart})
+            info_tag = li.getVideoInfoTag()
             if season and episode:
                 info_tag.setTitle(episode_title)
                 info_tag.setTvShowTitle(showtitle)
@@ -252,28 +185,14 @@ class thunder(myAddon):
                 info_tag.setTitle(video_title)
                 info_tag.setPlot(description)
                 info_tag.setMediaType('movie')
-
             if sub:
-                list_item.setSubtitles([sub])
-
-            if stream_type in ['hls', 'dash']:
-                list_item.setProperty('inputstream', 'inputstream.adaptive')
-                list_item.setMimeType('application/x-mpegURL' if stream_type == 'hls' else 'application/dash+xml')
-                if '|' in stream:
-                    stream, strhdr = stream.split('|', 1)
-                    list_item.setProperty('inputstream.adaptive.stream_headers', strhdr)
-                    list_item.setProperty('inputstream.adaptive.common_headers', strhdr)
-                    list_item.setProperty('inputstream.adaptive.manifest_headers', strhdr)
-                    list_item.setProperty('inputstream.adaptive.stream_params', strhdr)
-            elif stream_type == 'mp4':
-                list_item.setProperty('inputstream', 'inputstream.ffmpegdirect')
-                list_item.setMimeType('video/mp4')
-
-            list_item.setPath(stream)
-            xbmc.Player().play(stream, list_item)
+                li.setSubtitles([sub])
+            li.setPath(stream)
+            xbmc.Player().play(stream, li)
+            log("Reprodução iniciada com sucesso!")
             return True
-
-        except Exception:
+        except Exception as e:
+            log(f"Erro crítico no autoplay: {e}")
             self.notify(f"{AutoTranslate.language('Error trying to auto-play')}: {e}")
             return False
 
@@ -294,9 +213,9 @@ class thunder(myAddon):
         self.setcontent('videos')
         menus = [
             ('New movies', 'premiere_movies'),
-            ('Trending', 'trending_movies'),
-            ('Popular', 'popular_movies'),
-            ('Search', 'search_movies'),
+            ('Trending movies', 'trending_movies'),
+            ('Popular movies', 'popular_movies'),
+            ('Search movies', 'search_movies'),
         ]
         for label, action in menus:
             self.addMenuItem({'name': '[B]' + AutoTranslate.language(label) + '[/B]', 'action': action, 'mediatype': 'movies', 'iconimage': self.icon(action.split('_')[0])})
@@ -306,9 +225,9 @@ class thunder(myAddon):
         self.setcontent('videos')
         menus = [
             ('New tv shows', 'premiere_tv_shows'),
-            ('Trending', 'trending_tv_shows'),
-            ('Popular', 'popular_tv_shows'),
-            ('Search', 'search_tv_shows'),
+            ('Trending tv shows', 'trending_tv_shows'),
+            ('Popular tv shows', 'popular_tv_shows'),
+            ('Search tv shows', 'search_tv_shows'),
         ]
         for label, action in menus:
             self.addMenuItem({'name': '[B]' + AutoTranslate.language(label) + '[/B]', 'action': action, 'mediatype': 'tvshow', 'iconimage': self.icon(action.split('_')[0])})
@@ -317,14 +236,48 @@ class thunder(myAddon):
     def animes(self):
         self.setcontent('videos')
         menus = [
-            ('New animes', 'premiere_animes'),
-            ('Popular', 'popular_animes'),
-            ('Airing', 'airing_animes'),
-            ('Search', 'search_animes'),
+            ('Popular animes', 'popular_animes', 'popular'),
+            ('Airing animes', 'airing_animes', 'airing'),
+            ('Animes by year of release', 'animes_by_year', 'animes'),
+            ('Search animes', 'search_animes', 'search'),
         ]
-        for label, action in menus:
-            self.addMenuItem({'name': '[B]' + AutoTranslate.language(label) + '[/B]', 'action': action, 'mediatype': 'tvshow', 'iconimage': self.icon(action.split('_')[0])})
+        for label, action, icon in menus:
+            self.addMenuItem({'name': '[B]' + AutoTranslate.language(label) + '[/B]', 'action': action, 'mediatype': 'tvshow', 'iconimage': self.icon(icon)})
         self.end()
+
+    def animes_by_year(self, year=None):
+        self.setcontent('videos')
+        if not year:
+            current_year = datetime.now().year
+            years = list(range(current_year - 45, current_year + 1))
+            for y in reversed(years):
+                self.addMenuItem({
+                    'name': f'[B]{y}[/B]',
+                    'action': 'animes_by_year',
+                    'anime_year': str(y),
+                    'iconimage': self.icon('premiere')
+                }, folder=True)
+            self.end()
+            return
+        seasons = ['winter', 'spring', 'summer', 'fall']
+        season_names = {
+            'winter': AutoTranslate.language('Winter'),
+            'spring': AutoTranslate.language('Spring'),
+            'summer': AutoTranslate.language('Summer'),
+            'fall': AutoTranslate.language('Fall')
+        }
+        for s in seasons:
+            self.addMenuItem({
+                'name': f'[B]{season_names.get(s, s.capitalize())} {year}[/B]',
+                'action': 'animes_by_season',
+                'anime_year': year,
+                'anime_season': s,
+                'iconimage': self.icon('premiere')
+            }, folder=True)
+        self.end()
+
+    def pagination_animes_by_season(self, year, season, page):
+        self._pagination_anime(lambda p: httpclient.animes_by_season_api(year, season, p), page, 'tvshow', 'animes_by_season', self.icon('animes'), extra_params={'anime_year': year, 'anime_season': season})
 
     def pagination_movies_popular(self, page):
         self._pagination_generic(httpclient.movies_popular_api, page, 'movie', 'popular_movies', self.icon('movies'))
@@ -345,13 +298,10 @@ class thunder(myAddon):
         self._pagination_generic(httpclient.tv_shows_trending_api, page, 'tvshow', 'trending_tv_shows', self.icon('series'))
 
     def pagination_animes_popular(self, page):
-        self._pagination_generic(httpclient.animes_popular_api, page, 'tvshow', 'popular_animes', self.icon('animes'))
-
-    def pagination_animes_premiere(self, page):
-        self._pagination_generic(httpclient.animes_premiere_api, page, 'tvshow', 'premiere_animes', self.icon('animes'))
+        self._pagination_anime(httpclient.animes_popular_api, page, 'tvshow', 'popular_animes', self.icon('animes'))
 
     def pagination_animes_airing(self, page):
-        self._pagination_generic(httpclient.animes_airing_api, page, 'tvshow', 'airing_animes', self.icon('animes'))
+        self._pagination_anime(httpclient.animes_airing_api, page, 'tvshow', 'airing_animes', self.icon('animes'))
 
     def _pagination_generic(self, api_func, page, mediatype, action, default_icon):
         self.setcontent(mediatype + 's')
@@ -368,9 +318,31 @@ class thunder(myAddon):
             self.addMenuItem({'name': f"[B]{AutoTranslate.language('Page')}{int(page)+1}{AutoTranslate.language('of')}{total_pages}[/B]", 'action': action, 'page': str(int(page) + 1), 'iconimage': self.icon('next'), 'mediatype': mediatype})
         self.end()
 
+    def _pagination_anime(self, api_func, page, mediatype, action, default_icon, extra_params=None):
+        self.setcontent(mediatype + 's')
+        total_pages, results = api_func(page)
+        for item in results:
+            title = item.get('title_english') or item.get('title')
+            year = item.get('year')
+            year = str(year) if year is not None else '0'
+            fullname = f"{title} ({year})" if year and year != '0' else title
+            icon = item.get('images', {}).get('jpg', {}).get('large_image_url') if item.get('images') else default_icon
+            fanart = item.get('images', {}).get('jpg', {}).get('large_image_url') if item.get('images') else ''
+            description = item.get('synopsis', '')
+            params = {'name': fullname, 'action': 'details', 'video_id': str(item['mal_id']), 'year': year, 'iconimage': icon, 'fanart': fanart, 'description': description, 'mediatype': mediatype, 'is_anime': 'true'}
+            if extra_params:
+                params.update(extra_params)
+            self.addMenuItem(params, folder=True)
+        if int(page) + 1 <= total_pages:
+            params = {'name': f"[B]{AutoTranslate.language('Page')}{int(page)+1}{AutoTranslate.language('of')}{total_pages}[/B]", 'action': action, 'page': str(int(page) + 1), 'iconimage': self.icon('next'), 'mediatype': mediatype}
+            if extra_params:
+                params.update(extra_params)
+            self.addMenuItem(params)
+        self.end()
+
     def search_movies(self, search=None, page=1):
         if not search:
-            search = self.input_text(AutoTranslate.language('Search'))
+            search = self.input_text(AutoTranslate.language('Search movies'))
         if search:
             self.pagination_search_movies(search, page)
         else:
@@ -381,7 +353,7 @@ class thunder(myAddon):
 
     def search_tv_shows(self, search=None, page=1):
         if not search:
-            search = self.input_text(AutoTranslate.language('Search'))
+            search = self.input_text(AutoTranslate.language('Search tv shows'))
         if search:
             self.pagination_search_tv_shows(search, page)
         else:
@@ -399,7 +371,21 @@ class thunder(myAddon):
             self.notify_invalid_search()
 
     def pagination_search_animes(self, search, page):
-        self._pagination_search_generic(search, page, 'tv', 'search_animes', self.icon('animes'))
+        self.setcontent('tvshows')
+        total_pages, results = httpclient.search_animes_api(search, page)
+        for item in results:
+            title = item.get('title_english') or item.get('title')
+            year = item.get('year')
+            year = str(year) if year is not None else '0'
+            fullname = f"{title} ({year})" if year and year != '0' else title
+            icon = item.get('images', {}).get('jpg', {}).get('large_image_url') if item.get('images') else self.icon('animes')
+            fanart = item.get('images', {}).get('jpg', {}).get('large_image_url') if item.get('images') else ''
+            description = item.get('synopsis', '')
+            mediatype = 'movie' if item.get('type') == 'Movie' else 'tvshow'
+            self.addMenuItem({'name': fullname, 'action': 'details', 'video_id': str(item['mal_id']), 'year': year, 'iconimage': icon, 'fanart': fanart, 'description': description, 'mediatype': mediatype, 'is_anime': 'true'}, folder=True)
+        if int(page) + 1 <= total_pages:
+            self.addMenuItem({'name': '[B]' + AutoTranslate.language('Page') + f"{int(page)+1}" + AutoTranslate.language('of') + f"{total_pages}" + '[/B]', 'action': 'search_animes', 'page': str(int(page) + 1), 'search': search, 'iconimage': self.icon('next'), 'mediatype': 'tvshow'})
+        self.end()
 
     def _pagination_search_generic(self, search, page, filter_type, action, default_icon):
         self.setcontent('tvshows' if filter_type == 'tv' else 'movies')
@@ -418,37 +404,58 @@ class thunder(myAddon):
             self.addMenuItem({'name': '[B]' + AutoTranslate.language('Page') + f"{int(page)+1}" + AutoTranslate.language('of') + f"{total_pages}" + '[/B]', 'action': action, 'page': str(int(page) + 1), 'search': search, 'iconimage': self.icon('next'), 'mediatype': 'movie' if filter_type == 'movie' else 'tvshow'})
         self.end()
 
-    def details(self, video_id, year, iconimage, fanart, description, mediatype):
-        if not video_id or not year or not iconimage or not fanart or not description or not mediatype:
+    def extract_season_number(self, anime_data):
+        texts = []
+        texts.append(anime_data.get('title', ''))
+        texts.append(anime_data.get('title_english', ''))
+
+        for t in anime_data.get('titles', []):
+            texts.append(t.get('title', ''))
+
+        for text in texts:
+            if not text:
+                continue
+
+            m = re.search(r'(?:season|temporada)\s*(\d+)', text, re.I)
+            if m:
+                return int(m.group(1))
+
+            m = re.search(r'(\d+)(?:st|nd|rd|th)\s+season', text, re.I)
+            if m:
+                return int(m.group(1))
+
+            m = re.search(r'\b(\d+)$', text)
+            if m:
+                return int(m.group(1))
+
+        return 1
+
+    def details(self, video_id, year, iconimage, fanart, description, mediatype, is_anime='false'):
+        if not all([video_id, year, iconimage, fanart, description, mediatype]):
             self.notify(AutoTranslate.language("invalid_params"))
             return
         try:
-            if mediatype == 'movie':
-                show_src = httpclient.open_movie_api(video_id)
-            else:
-                show_src = httpclient.open_season_api(video_id)
-            if not show_src:
-                raise Exception("Nenhum dado retornado da API")
-            imdb = show_src.get('external_ids', {}).get('imdb_id', '') or ''
-            title = show_src.get('name') or show_src.get('title') or ''
-            if self.is_auto_play_enabled() and mediatype == 'movie' and imdb:
-                genre = show_src.get('genres', [{}])[0].get('name', '')
-                success = self.auto_play_preferred_language(
-                    imdb=imdb,
-                    year=year,
-                    season=None,
-                    episode=None,
-                    video_title=title,
-                    genre=genre,
-                    iconimage=iconimage,
-                    fanart=fanart,
-                    description=description
-                )
-                if success:
-                    return
-            if mediatype == 'movie':
-                if imdb:
-                    menus_links = sources.show_content(imdb, year, None, None)
+            if is_anime == 'true':
+                show_src = httpclient.open_anime_api(video_id)
+                if not show_src or 'data' not in show_src:
+                    raise Exception("Nenhum dado retornado da Jikan API")
+                show_src = show_src['data']
+                content_id = str(show_src['mal_id'])
+                title = show_src.get('title_english') or show_src.get('title')
+                description = show_src.get('synopsis', description)
+                anime_type = show_src.get('type')
+                year = str(show_src.get('year') or year)
+                genre_list = [g['name'] for g in show_src.get('genres', [])]
+                genre = ', '.join(genre_list)
+
+                season_number = self.extract_season_number(show_src)
+
+                if self.is_auto_play_enabled() and anime_type == 'Movie':
+                    success = self.auto_play_preferred_language(content_id, year, None, None, title, genre, iconimage, fanart, description, is_anime='true')
+                    if success:
+                        return
+                if anime_type == 'Movie':
+                    menus_links = sources.show_content_anime(content_id, year)
                     if not menus_links:
                         raise Exception("No menu links found")
                     self.setcontent('videos')
@@ -462,36 +469,112 @@ class thunder(myAddon):
                             'fanart': fanart,
                             'playable': 'false',
                             'description': description,
-                            'imdbnumber': imdb,
+                            'imdbnumber': content_id,
                             'year': year,
-                            'mediatype': 'video'
+                            'mediatype': 'video',
+                            'is_anime': 'true'
                         }, folder=False)
                     self.end()
                 else:
-                    self.notify(AutoTranslate.language("IMDb not found"))
+                    episodes = httpclient.open_anime_episodes_api(video_id)
+                    self.setcontent('episodes')
+                    today = datetime.today().date()
+                    for episode in episodes:
+                        aired = episode.get('aired')
+                        if aired:
+                            try:
+                                air_date_obj = datetime.strptime(aired.split('T')[0], "%Y-%m-%d").date()
+                                if air_date_obj > today:
+                                    continue
+                            except Exception:
+                                pass
+                        epnum = episode.get('mal_id')
+                        ep_name = episode.get('title') or f"{title} {epnum}"
+                        icon = episode.get('images', {}).get('jpg', {}).get('image_url') or iconimage
+                        description = episode.get('synopsis') or show_src.get('synopsis', '')
+                        name = f"{int(epnum):02d} - {ep_name}"
+                        if episode.get('filler'):
+                            name += " [COLOR yellow](Filler)[/COLOR]"
+                        self.addMenuItem({
+                            'name': name,
+                            'action': 'provider',
+                            'video_id': video_id,
+                            'year': year,
+                            'season': str(season_number),
+                            'episode': str(epnum),
+                            'iconimage': icon,
+                            'fanart': fanart,
+                            'description': description,
+                            'imdbnumber': content_id,
+                            'title': title,
+                            'video_title': f"{title} - {ep_name}",
+                            'mediatype': 'episode',
+                            'genre': genre,
+                            'is_anime': 'true'
+                        }, folder=True)
+                    self.end()
             else:
-                seasons = show_src.get('seasons', [])
-                self.setcontent('seasons')
-                for season in seasons:
-                    season_number = season['season_number']
-                    if season_number == 0:
-                        season_name = AutoTranslate.language("Specials")
+                if mediatype == 'movie':
+                    show_src = httpclient.open_movie_api(video_id)
+                else:
+                    show_src = httpclient.open_season_api(video_id)
+                if not show_src:
+                    raise Exception("Nenhum dado retornado da API")
+                imdb = show_src.get('external_ids', {}).get('imdb_id', '') or ''
+                title = show_src.get('name') or show_src.get('title') or ''
+                genre_list = [g['name'] for g in show_src.get('genres', [])]
+                genre = ', '.join(genre_list)
+                if self.is_auto_play_enabled() and mediatype == 'movie' and imdb:
+                    success = self.auto_play_preferred_language(imdb, year, None, None, title, genre, iconimage, fanart, description)
+                    if success:
+                        return
+                if mediatype == 'movie':
+                    if imdb:
+                        menus_links = sources.show_content(imdb, year, None, None)
+                        if not menus_links:
+                            raise Exception("No menu links found")
+                        self.setcontent('videos')
+                        for name2, page_href in menus_links:
+                            self.addMenuItem({
+                                'name': name2,
+                                'action': 'play_resolve',
+                                'video_title': title,
+                                'url': page_href,
+                                'iconimage': iconimage,
+                                'fanart': fanart,
+                                'playable': 'false',
+                                'description': description,
+                                'imdbnumber': imdb,
+                                'year': year,
+                                'mediatype': 'video'
+                            }, folder=False)
+                        self.end()
                     else:
-                        season_name = f"{season_number}ª {AutoTranslate.language('Season')}"
-                    icon = f"https://image.tmdb.org/t/p/w500{season.get('poster_path')}" if season.get('poster_path') else iconimage
-                    self.addMenuItem({
-                        'name': season_name,
-                        'action': 'season_tvshow',
-                        'video_id': video_id,
-                        'year': year,
-                        'iconimage': icon,
-                        'fanart': fanart,
-                        'description': season.get('overview', ''),
-                        'season': str(season['season_number']),
-                        'mediatype': 'season'
-                    }, folder=True)
-                self.end()
-        except Exception:
+                        self.notify(AutoTranslate.language("IMDb not found"))
+                else:
+                    seasons = show_src.get('seasons', [])
+                    self.setcontent('seasons')
+                    for season in seasons:
+                        season_number = season['season_number']
+                        if season_number == 0:
+                            season_name = AutoTranslate.language("Specials")
+                        else:
+                            season_name = f"{season_number}ª {AutoTranslate.language('Season')}"
+                        icon = f"https://image.tmdb.org/t/p/w500{season.get('poster_path')}" if season.get('poster_path') else iconimage
+                        self.addMenuItem({
+                            'name': season_name,
+                            'action': 'season_tvshow',
+                            'video_id': video_id,
+                            'year': year,
+                            'iconimage': icon,
+                            'fanart': fanart,
+                            'description': season.get('overview', ''),
+                            'season': str(season['season_number']),
+                            'mediatype': 'season'
+                        }, folder=True)
+                    self.end()
+        except Exception as e:
+            log(f"Erro em details: {e}")
             self.notify(AutoTranslate.language("Failed to load details"))
 
     def season_tvshow(self, video_id, year, season):
@@ -539,10 +622,13 @@ class thunder(myAddon):
             }, folder=True)
         self.end()
 
-    def list_server_links(self, imdb, year, season, episode, name, video_title, genre, iconimage, fanart, description):
-        menus_links = sources.show_content(imdb, year, season, episode)
+    def list_server_links(self, imdb, year, season, episode, name, video_title, genre, iconimage, fanart, description, is_anime='false'):
+        if is_anime == 'true':
+            menus_links = sources.show_content_anime(imdb, year, season, episode)
+        else:
+            menus_links = sources.show_content(imdb, year, season, episode)
         if self.is_auto_play_enabled() and menus_links:
-            success = self.auto_play_preferred_language(imdb=imdb, year=year, season=season, episode=episode, video_title=video_title, genre=genre, iconimage=iconimage, fanart=fanart, description=description)
+            success = self.auto_play_preferred_language(imdb, year, season, episode, video_title, genre, iconimage, fanart, description, is_anime=is_anime)
             if success:
                 return
         if menus_links:
@@ -561,31 +647,41 @@ class thunder(myAddon):
                     'season': str(season) if season is not None else '',
                     'episode': str(episode) if episode is not None else '',
                     'genre': genre,
-                    'year': str(year) if year is not None else ''
+                    'year': str(year) if year is not None else '',
+                    'is_anime': is_anime
                 }, folder=False)
             self.end()
         else:
             self.notify_no_sources()
 
-    def resolve_links(self, url, video_title, imdb, year, season, episode, genre, iconimage, fanart, description, playable):
+    def resolve_links(self, url, video_title, imdb, year, season, episode, genre, iconimage, fanart, description, playable, is_anime='false'):
         try:
-            if imdb:
+            if season and episode:
                 try:
-                    if season and episode:
-                        show_src = httpclient.open_season_api(imdb)
-                        description = show_src.get('overview', description) or description
+                    if imdb.startswith('tt'):
+                        find_src = httpclient.find_tv_show_api(imdb)
+                        tmdb_id = find_src.get('tv_results', [{}])[0].get('id')
+                        if tmdb_id:
+                            episode_src = httpclient.open_episode_api(tmdb_id, season, episode)
+                            description = episode_src.get('overview', description)
                     else:
-                        show_src = httpclient.open_movie_api(imdb)
-                        description = show_src.get('overview', description) or description
-                except Exception:
-                    pass
-            stream_type = self.get_stream_type(url)
-            if stream_type in ['hls', 'dash'] and not self.is_inputstream_available():
-                self.notify_inputstream_missing()
-                return
-            if stream_type == 'mp4' and not self.is_ffmpegdirect_available():
-                self.notify_ffmpegdirect_missing()
-                return
+                        episode_src = httpclient.open_anime_episode_api(imdb, episode)
+                        description = episode_src.get('synopsis', description)
+                except Exception as e:
+                    log(f"Erro ao buscar descrição: {e}")
+            elif not season and not episode:
+                try:
+                    if imdb.startswith('tt'):
+                        find_src = httpclient.find_tv_show_api(imdb)
+                        tmdb_id = find_src.get('movie_results', [{}])[0].get('id')
+                        if tmdb_id:
+                            movie_src = httpclient.open_movie_api(tmdb_id)
+                            description = movie_src.get('overview', description)
+                    else:
+                        show_src = httpclient.open_anime_api(imdb).get('data', {})
+                        description = show_src.get('synopsis', description)
+                except Exception as e:
+                    log(f"Erro ao buscar descrição: {e}")
             self.stop_if_playing()
             showtitle = video_title
             episode_title = video_title
@@ -603,7 +699,6 @@ class thunder(myAddon):
             if not stream:
                 self.notify_no_sources()
                 return
-            stream_type = self.get_stream_type(stream)
             list_item = xbmcgui.ListItem(label=episode_title if season and episode else video_title)
             list_item.setArt({'thumb': iconimage, 'icon': iconimage, 'fanart': fanart})
             info_tag = list_item.getVideoInfoTag()
@@ -620,19 +715,7 @@ class thunder(myAddon):
             list_item.setContentLookup(False)
             if sub:
                 list_item.setSubtitles([sub])
-            if stream_type in ['hls', 'dash']:
-                list_item.setProperty('inputstream', 'inputstream.adaptive')
-                list_item.setMimeType('application/x-mpegURL' if stream_type == 'hls' else 'application/dash+xml')
-                if '|' in stream:
-                    stream, strhdr = stream.split('|', 1)
-                    list_item.setProperty('inputstream.adaptive.stream_headers', strhdr)
-                    list_item.setProperty('inputstream.adaptive.common_headers', strhdr)
-                    list_item.setProperty('inputstream.adaptive.manifest_headers', strhdr)
-                    list_item.setProperty('inputstream.adaptive.stream_params', strhdr)
-            elif stream_type == 'mp4':
-                list_item.setProperty('inputstream', 'inputstream.ffmpegdirect')
-                list_item.setMimeType('video/mp4')
             list_item.setPath(stream)
             xbmc.Player().play(stream, list_item)
-        except Exception:
+        except Exception as e:
             self.notify(f"{AutoTranslate.language('Error trying to play')}: {e}")

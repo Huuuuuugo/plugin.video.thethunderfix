@@ -1,45 +1,90 @@
-# **Sobre o Projeto**
+# 📺 Add-on Thunder para Kodi
 
-Este projeto corrige o scraper `warez.py` do addon **Thunder** para extrair vídeos da versão mais recente do site *[warezcdn.link](https://warezcdn.link)*.
+## 📌 Descrição
 
------
+O **Thunder** é um add-on completo para o **Kodi**, focado em entretenimento sob demanda. Com ele, você tem acesso a um amplo catálogo de:
 
-# **Instalação**
+* 🎬 **Filmes**
+* 📺 **Séries**
+* 🍥 **Animes**
 
-## 1. **Baixar Dependências**
+O add-on utiliza scrapers atualizados para oferecer links funcionais e uma navegação simples e organizada.
 
-Antes de instalar o addon Thunder, você precisa instalar as seguintes dependências:
+> ✅ **Recomendação:** a melhor forma de instalar e manter o Thunder sempre atualizado é através do **Repositório OnePlay**, que gerencia automaticamente dependências e novas versões.
 
-1. **script.module.kodi-helper**  
-   Este módulo é necessário para o funcionamento adequado de várias funcionalidades do Kodi.
+---
 
-   [**Baixar *script.module.kodi-helper***](https://github.com/icarok99/OneRepo/raw/refs/heads/master/matrix/script.module.kodi-helper/script.module.kodi-helper-0.0.4.zip)
+## ⭐ Vantagens do Repositório OnePlay
 
-2. **service.subtitles.legendei**  
-   Este serviço de legendas é fundamental para o addon Thunder exibir legendas corretamente.
+* Atualizações automáticas do add-on e dependências
+* Instalação mais simples e rápida
+* Menos erros de versões incompatíveis
+* Centraliza vários add-ons em um único repositório
 
-   [**Baixar *service.subtitles.legendei***](https://github.com/icarok99/OneRepo/raw/refs/heads/master/matrix/service.subtitles.legendei/service.subtitles.legendei-0.0.3.zip)
+---
 
-## 2. **Baixar Addon Thunder**
+## 🚀 Instalação (Método Recomendado)
 
-Agora, baixe a versão funcional do addon Thunder para o Kodi:
+### 🔹 Instalar via Repositório OnePlay
 
-[**Baixar *plugin.video.thethunderfix***](https://github.com/Huuuuuugo/plugin.video.thethunderfix/releases/download/v1.1.6/plugin.video.thethunderfix-1.1.6.zip)
+1. Abra o **Kodi**
+2. Vá em **Configurações** ⚙️
+3. Acesse **Gerenciador de Arquivos**
+4. Clique em **Adicionar fonte**
+5. Insira a URL do repositório OnePlay:
 
-## 3. **Passo a Passo de Instalação**
+```
+https://oneplayhd.github.io
+```
 
-Após baixar todos os arquivos mencionados acima, siga os seguintes passos:
-1. **Abra o Kodi.**
-2. **Vá para `Configurações` (ícone de engrenagem no menu principal).**
-3. **Selecione `Add-ons`.**
-4. **Clique em `Instalar a partir de um arquivo ZIP`.**
-5. **Localize e selecione os arquivos ZIP que você baixou.**
+6. Nomeie como **OnePlay** e confirme
+7. Volte ao menu principal e vá em **Add-ons**
+8. Selecione **Instalar a partir de um arquivo ZIP**
+9. Escolha **OnePlay** e instale o repositório
+10. Depois, vá em **Instalar a partir do repositório → OnePlay → Add-ons de vídeo → Thunder**
 
-    - Instale primeiro o `script.module.kodi-helper`.
-    - Em seguida, instale o `service.subtitles.legendei`.
-    - Por fim, instale o `plugin.video.thethunder`.
+Pronto! 🎉 O Kodi cuidará de todas as dependências automaticamente.
 
-6. **Após a instalação, o addon Thunder estará disponível no menu de *Add-ons*.**
+---
 
------
-Agora, você está pronto para usar o addon Thunder com todas as dependências corretamente instaladas! 
+## 🛠️ Instalação Manual (Opcional)
+
+> ⚠️ Este método não é recomendado para iniciantes.
+
+Caso prefira instalar manualmente, será necessário instalar as dependências abaixo **antes** do add-on Thunder:
+
+### Dependências
+
+Instale **todas as dependências abaixo antes** do add-on Thunder:
+
+* [**script.module.kodi-helper**](https://github.com/icarok99/oneplayhd.github.io/raw/refs/heads/master/script.module.kodi-helper/script.module.kodi-helper-0.0.4.zip)
+
+* [**service.subtitles.legendei**](https://github.com/icarok99/oneplayhd.github.io/raw/refs/heads/master/service.subtitles.legendei/service.subtitles.legendei-0.0.4.zip)
+
+* [**script.module.resolveurl**](https://github.com/icarok99/oneplayhd.github.io/raw/refs/heads/master/script.module.resolveurl/script.module.resolveurl-5.1.189.zip)
+
+* [**script.otaku.mappings**](https://github.com/icarok99/oneplayhd.github.io/raw/refs/heads/master/script.otaku.mappings/script.otaku.mappings-0.0.1.zip)
+
+Após instalar todas as dependências, instale o add-on:
+
+* [**plugin.video.thethunder**](https://github.com/icarok99/plugin.video.thethunder/releases/download/1.2.7/plugin.video.thethunder-1.2.7.zip)
+
+A instalação é feita pelo caminho:
+
+**Add-ons → Instalar a partir de um arquivo ZIP**
+
+---
+
+## ℹ️ Observações Importantes
+
+* Utilize sempre a versão mais recente do Kodi
+* Para melhor experiência, mantenha o ResolveURL atualizado
+* Em caso de erros, limpe o cache do Kodi e reinicie
+
+---
+
+## ❤️ Créditos
+
+Projeto mantido pela comunidade **OnePlay**.
+
+Bom entretenimento! 🍿
