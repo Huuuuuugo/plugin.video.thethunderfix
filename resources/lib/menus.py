@@ -58,15 +58,11 @@ class thunder(myAddon):
         try:
             addon = xbmcaddon.Addon()
             valor = addon.getSetting("preferred_language")
-            log(f"[IDIOMA] Configuração lida → '{valor}'")
             if valor == "0":
-                log("[IDIOMA] → DUBLADO selecionado")
                 return AutoTranslate.language("Portuguese")
             else:
-                log("[IDIOMA] → LEGENDADO selecionado")
                 return AutoTranslate.language("English")
-        except Exception as e:
-            log(f"[IDIOMA] Erro ao ler configuração: {e} → usando DUBLADO como padrão")
+        except Exception:
             return AutoTranslate.language("Portuguese")
 
     def stop_if_playing(self):
@@ -77,15 +73,55 @@ class thunder(myAddon):
         except Exception:
             pass
 
+    def set_listitem_info(self, li, title, plot='', showtitle=None, mediatype='video'):
+        li.setLabel(title)
+
+        info = {
+            'title': title,
+            'plot': plot,
+            'plotoutline': plot,
+        }
+
+        if mediatype == 'episode' and showtitle:
+            info['tvshowtitle'] = showtitle
+            info['mediatype'] = 'episode'
+        elif mediatype == 'movie':
+            info['mediatype'] = 'movie'
+
+        kodi_version_str = xbmc.getInfoLabel('System.BuildVersion')
+        try:
+            kodi_version = int(kodi_version_str.split('.')[0])
+        except:
+            kodi_version = 19
+
+        try:
+            info_tag = li.getVideoInfoTag()
+            info_tag.setTitle(title)
+            info_tag.setPlot(plot)
+            if mediatype == 'episode' and showtitle:
+                info_tag.setTvShowTitle(showtitle)
+                info_tag.setMediaType('episode')
+            elif mediatype == 'movie':
+                info_tag.setMediaType('movie')
+                info_tag.setOriginalTitle(title)
+            else:
+                info_tag.setMediaType('video')
+
+            if kodi_version >= 20:
+                return
+
+        except AttributeError:
+            pass
+
+        if kodi_version < 20:
+            li.setInfo(type='video', infoLabels=info)
+
     def play(self, url, title, iconimage, fanart, description, subtitles=None):
         try:
             self.stop_if_playing()
             li = xbmcgui.ListItem(label=title)
             li.setArt({'icon': iconimage, 'thumb': iconimage, 'fanart': fanart})
-            info_tag = li.getVideoInfoTag()
-            info_tag.setTitle(title)
-            info_tag.setPlot(description)
-            info_tag.setMediaType('video')
+            self.set_listitem_info(li, title, plot=description, mediatype='video')
             li.setContentLookup(False)
             if subtitles:
                 li.setSubtitles([subtitles])
@@ -103,10 +139,8 @@ class thunder(myAddon):
 
     def try_resolve_with_fallback(self, menus_links, season=None, episode=None):
         if not menus_links:
-            log("Nenhum link encontrado pelo scraper")
             return None, None
         preferred_lang = self.get_preferred_language().upper()
-        log(f"Preferência de idioma: {preferred_lang}")
         TOP_HOSTS = ["FILEMOON", "DOODSTREAM", "STREAMTAPE", "MIXDROP", "WAREZCDN"]
         def get_priority_score(label, url=""):
             label_u = (label or "").upper()
@@ -124,11 +158,6 @@ class thunder(myAddon):
                     break
             return score
         sorted_links = sorted(menus_links, key=lambda x: get_priority_score(x[0], x[1]), reverse=True)
-        log(f"Total de links: {len(sorted_links)}. Iniciando autoplay otimizado...")
-        for i, (name, _) in enumerate(sorted_links[:12], 1):
-            score = get_priority_score(name, _)
-            lang = "DUBLADO" if score >= 1000 else "LEGENDADO"
-            log(f"  [{i:2d}] {name[:55]:55} → {score:4} pts ({lang})")
         tried = set()
         for name, url in sorted_links:
             try:
@@ -139,21 +168,14 @@ class thunder(myAddon):
                 if final_url in tried:
                     continue
                 tried.add(final_url)
-                log(f"Tentando → {name}")
                 stream, sub = sources.select_resolver(final_url, season, episode)
                 if stream:
-                    log(f"REPRODUZINDO → {name}")
                     return stream, sub
-                else:
-                    log(f"Falhou → {name}")
-            except Exception as e:
-                log(f"Erro ao tentar {name}: {e}")
+            except Exception:
                 continue
-        log("Nenhum link resolveu")
         return None, None
 
     def auto_play_preferred_language(self, content_id, year, season, episode, video_title, genre, iconimage, fanart, description, is_anime='false'):
-        log(f"=== AUTOPLAY INICIADO === {video_title}")
         try:
             if is_anime == 'true':
                 menus_links = sources.show_content_anime(content_id, year, season, episode)
@@ -175,25 +197,16 @@ class thunder(myAddon):
                     episode_title = f"{AutoTranslate.language('Episode')} {episode}"
             li = xbmcgui.ListItem(label=episode_title if season and episode else video_title)
             li.setArt({'thumb': iconimage, 'icon': iconimage, 'fanart': fanart})
-            info_tag = li.getVideoInfoTag()
             if season and episode:
-                info_tag.setTitle(episode_title)
-                info_tag.setTvShowTitle(showtitle)
-                info_tag.setMediaType('episode')
-                info_tag.setPlot(description)
+                self.set_listitem_info(li, episode_title, plot=description, showtitle=showtitle, mediatype='episode')
             else:
-                info_tag.setTitle(video_title)
-                info_tag.setPlot(description)
-                info_tag.setMediaType('movie')
+                self.set_listitem_info(li, video_title, plot=description, mediatype='movie')
             if sub:
                 li.setSubtitles([sub])
             li.setPath(stream)
             xbmc.Player().play(stream, li)
-            log("Reprodução iniciada com sucesso!")
             return True
-        except Exception as e:
-            log(f"Erro crítico no autoplay: {e}")
-            self.notify(f"{AutoTranslate.language('Error trying to auto-play')}: {e}")
+        except Exception:
             return False
 
     def home(self):
@@ -454,6 +467,7 @@ class thunder(myAddon):
                     success = self.auto_play_preferred_language(content_id, year, None, None, title, genre, iconimage, fanart, description, is_anime='true')
                     if success:
                         return
+
                 if anime_type == 'Movie':
                     menus_links = sources.show_content_anime(content_id, year)
                     if not menus_links:
@@ -476,35 +490,55 @@ class thunder(myAddon):
                         }, folder=False)
                     self.end()
                 else:
-                    episodes = httpclient.open_anime_episodes_api(video_id)
+                    episodes = None
+
+                    simkl_id = httpclient.get_simkl_id_from_mal(content_id)
+                    if simkl_id:
+                        episodes = httpclient.get_all_simkl_episodes(simkl_id)
+
+                    if episodes is None:
+                        episodes = httpclient.open_anime_episodes_api(video_id)
+
+                    if not episodes:
+                        self.notify("No episodes found")
+                        return
+
                     self.setcontent('episodes')
                     today = datetime.today().date()
+
                     for episode in episodes:
                         aired = episode.get('aired')
                         if aired:
                             try:
-                                air_date_obj = datetime.strptime(aired.split('T')[0], "%Y-%m-%d").date()
+                                air_date_str = aired.split('T')[0]
+                                air_date_obj = datetime.strptime(air_date_str, "%Y-%m-%d").date()
                                 if air_date_obj > today:
                                     continue
-                            except Exception:
+                            except (ValueError, TypeError):
                                 pass
-                        epnum = episode.get('mal_id')
-                        ep_name = episode.get('title') or f"{title} {epnum}"
-                        icon = episode.get('images', {}).get('jpg', {}).get('image_url') or iconimage
-                        description = episode.get('synopsis') or show_src.get('synopsis', '')
+
+                        epnum = episode.get('mal_id') or episode.get('episode_num') or episode.get('episode')
+                        if not epnum:
+                            continue
+
+                        ep_name = episode.get('title') or f"Episode {epnum}"
+                        icon = episode.get('images', {}).get('jpg', {}).get('large_image_url') or iconimage
+                        ep_description = episode.get('synopsis') or description
+
                         name = f"{int(epnum):02d} - {ep_name}"
                         if episode.get('filler'):
                             name += " [COLOR yellow](Filler)[/COLOR]"
+
                         self.addMenuItem({
                             'name': name,
                             'action': 'provider',
-                            'video_id': video_id,
+                            'video_id': content_id,
                             'year': year,
                             'season': str(season_number),
                             'episode': str(epnum),
                             'iconimage': icon,
                             'fanart': fanart,
-                            'description': description,
+                            'description': ep_description,
                             'imdbnumber': content_id,
                             'title': title,
                             'video_title': f"{title} - {ep_name}",
@@ -524,10 +558,12 @@ class thunder(myAddon):
                 title = show_src.get('name') or show_src.get('title') or ''
                 genre_list = [g['name'] for g in show_src.get('genres', [])]
                 genre = ', '.join(genre_list)
+
                 if self.is_auto_play_enabled() and mediatype == 'movie' and imdb:
                     success = self.auto_play_preferred_language(imdb, year, None, None, title, genre, iconimage, fanart, description)
                     if success:
                         return
+
                 if mediatype == 'movie':
                     if imdb:
                         menus_links = sources.show_content(imdb, year, None, None)
@@ -665,23 +701,23 @@ class thunder(myAddon):
                             episode_src = httpclient.open_episode_api(tmdb_id, season, episode)
                             description = episode_src.get('overview', description)
                     else:
-                        episode_src = httpclient.open_anime_episode_api(imdb, episode)
+                        episode_src = httpclient.open_anime_episode_api(id, episode)
                         description = episode_src.get('synopsis', description)
-                except Exception as e:
-                    log(f"Erro ao buscar descrição: {e}")
+                except Exception:
+                    pass
             elif not season and not episode:
                 try:
                     if imdb.startswith('tt'):
                         find_src = httpclient.find_tv_show_api(imdb)
                         tmdb_id = find_src.get('movie_results', [{}])[0].get('id')
                         if tmdb_id:
-                            movie_src = httpclient.open_movie_api(tmdb_id)
+                            movie_src = httpclient.open_movie_api(imdb_id)
                             description = movie_src.get('overview', description)
                     else:
-                        show_src = httpclient.open_anime_api(imdb).get('data', {})
+                        show_src = httpclient.open_anime_api(id).get('data', {})
                         description = show_src.get('synopsis', description)
-                except Exception as e:
-                    log(f"Erro ao buscar descrição: {e}")
+                except Exception:
+                    pass
             self.stop_if_playing()
             showtitle = video_title
             episode_title = video_title
@@ -701,17 +737,10 @@ class thunder(myAddon):
                 return
             list_item = xbmcgui.ListItem(label=episode_title if season and episode else video_title)
             list_item.setArt({'thumb': iconimage, 'icon': iconimage, 'fanart': fanart})
-            info_tag = list_item.getVideoInfoTag()
             if season and episode:
-                info_tag.setTitle(episode_title)
-                info_tag.setTvShowTitle(showtitle)
-                info_tag.setMediaType('episode')
-                info_tag.setPlot(description)
+                self.set_listitem_info(list_item, episode_title, plot=description, showtitle=showtitle, mediatype='episode')
             else:
-                info_tag.setTitle(episode_title)
-                info_tag.setPlot(description)
-                info_tag.setMediaType('movie')
-                info_tag.setOriginalTitle(episode_title)
+                self.set_listitem_info(list_item, episode_title, plot=description, mediatype='movie')
             list_item.setContentLookup(False)
             if sub:
                 list_item.setSubtitles([sub])
