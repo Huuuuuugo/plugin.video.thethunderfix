@@ -16,7 +16,6 @@ except:
     dir_path = os.path.dirname(os.path.realpath(__file__))
     scrapers = os.path.join(dir_path, "scrapers")
 
-# Importar xbmcaddon para acessar configurações diretamente
 try:
     import xbmcaddon
     addon_instance = xbmcaddon.Addon(id=addonId)
@@ -26,13 +25,20 @@ except:
 def import_scripts(pasta):
     scripts = [f[:-3] for f in os.listdir(pasta) if f.endswith(".py") and f != "__init__.py"]
     modulos = []
-    sys.path.append(pasta)  # Adiciona a pasta ao caminho de busca de módulos
+    sys.path.append(pasta)  
 
     for script in scripts:
-        # Verificar se a fonte está ativada nas configurações
         source_enabled = True
         if addon_instance:
-            if script == 'warez' and addon_instance.getSetting('source_warezcdn') != 'true':
+            if script == 'assistirbiz' and addon_instance.getSetting('source_assistirbiz') != 'true':
+                source_enabled = False
+            elif script == 'animesup' and addon_instance.getSetting('source_animesup') != 'true':
+                source_enabled = False
+            elif script == 'cinevibehd' and addon_instance.getSetting('source_cinevibehd') != 'true':
+                source_enabled = False
+            elif script == 'goflix' and addon_instance.getSetting('source_goflix') != 'true':
+                source_enabled = False
+            elif script == 'netcine' and addon_instance.getSetting('source_netcine') != 'true':
                 source_enabled = False
             elif script == 'overflix' and addon_instance.getSetting('source_overflix') != 'true':
                 source_enabled = False
@@ -40,9 +46,8 @@ def import_scripts(pasta):
         if source_enabled:
             if sys.version_info.major == 3:
                 import importlib
-                modulo = importlib.import_module(script)  # Importa o módulo pelo seu nome simples
+                modulo = importlib.import_module(script)  
             else:
-                # Python 2
                 modulo = __import__(script)
             modulos.append(modulo)
 
@@ -50,6 +55,9 @@ def import_scripts(pasta):
 
 modules_import = import_scripts(scrapers)
 total_sites = len(modules_import)
+
+# Lista de scrapers que NÃO devem ser usados na busca de animes (são para filmes/séries live-action)
+NON_ANIME_SOURCES = ['assistirbiz', 'cinevibehd', 'goflix', 'netcine', 'overflix']
 
 def search_movies(imdb, year):
     try:
@@ -59,10 +67,13 @@ def search_movies(imdb, year):
         pass    
     stream_movies = []
     for n, modulo in enumerate(modules_import):
+        # Pular ANIMESUP em buscas de filmes normais
+        if hasattr(modulo, 'WEBSITE') and modulo.WEBSITE == 'ANIMESUP':
+            continue
+
         count = n + 1
         update = int(count / total_sites * 100)
         stream_movies.append(modulo.source.search_movies(imdb, year))
-        # FUNC UPDATE KODI      
         try:
             dp.update(update, str(modulo.WEBSITE))
         except:
@@ -76,34 +87,6 @@ def search_movies(imdb, year):
                     streams_final.append((name, page))
     return streams_final
 
-def resolve_movies(url):
-    stream = ''
-    sub = ''
-    for modulo in modules_import:
-        if not stream:
-            source = modulo.source.resolve_movies(url)
-            if len(source) > 0:
-                stream = source[0][0]
-                sub = source[0][1]
-                break            
-        else:
-            break
-    return stream, sub
-
-def resolve_tvshows(url):
-    stream = ''
-    sub = ''
-    for modulo in modules_import:
-        if not stream:
-            source = modulo.source.resolve_tvshows(url)
-            if len(source) > 0:
-                stream = source[0][0]
-                sub = source[0][1]
-                break            
-        else:
-            break
-    return stream, sub
-
 def search_tvshows(imdb, year, season, episode):
     try:
         dp = progress()
@@ -112,10 +95,13 @@ def search_tvshows(imdb, year, season, episode):
         pass
     stream_tvshows = []
     for n, modulo in enumerate(modules_import):
+        # Pular ANIMESUP em buscas de séries normais
+        if hasattr(modulo, 'WEBSITE') and modulo.WEBSITE == 'ANIMESUP':
+            continue
+
         count = n + 1
         update = int(count / total_sites * 100)
         stream_tvshows.append(modulo.source.search_tvshows(imdb, year, season, episode))
-        # FUNC UPDATE KODI      
         try:
             dp.update(update, str(modulo.WEBSITE))
         except:
@@ -131,18 +117,78 @@ def search_tvshows(imdb, year, season, episode):
 
 def show_content(imdb, year, season, episode):
     if not season and not episode:
-        stream_list = search_movies(imdb, year)
-        return stream_list
+        return search_movies(imdb, year)
     elif season and episode:
-        stream_list = search_tvshows(imdb, year, season, episode)
-        return stream_list
-    return None
+        return search_tvshows(imdb, year, season, episode)
+    return []
+
+def search_animes(mal_id, season=None, episode=None):
+    try:
+        dp = progress()
+        dp.create(AutoTranslate.language('wait'), AutoTranslate.language('find_source'))
+    except:
+        pass
+    
+    stream_animes = []
+    for n, modulo in enumerate(modules_import):
+        # Pular scrapers que são exclusivamente para filmes/séries live-action
+        module_name = modulo.__name__
+        if module_name in NON_ANIME_SOURCES:
+            continue
+
+        count = n + 1
+        update = int(count / total_sites * 100)
+        
+        if hasattr(modulo.source, 'search_animes'):
+            result = modulo.source.search_animes(mal_id, season or '1', episode)
+        else:
+            result = modulo.source.search_tvshows(mal_id, None, season or '1', episode)
+        
+        stream_animes.append(result or [])
+        
+        try:
+            dp.update(update, str(modulo.WEBSITE))
+        except:
+            pass
+    
+    streams_final = []
+    for streams in stream_animes:
+        if streams:
+            for s in streams:
+                name, page = s
+                streams_final.append((name, page))
+    return streams_final
+
+def show_content_anime(mal_id, year, season=None, episode=None):
+    return search_animes(mal_id, season, episode)
+
+def resolve_movies(url):
+    stream = ''
+    sub = ''
+    for modulo in modules_import:
+        if not stream:
+            source = modulo.source.resolve_movies(url)
+            if len(source) > 0:
+                stream = source[0][0]
+                sub = source[0][1]
+                break            
+    return stream, sub
+
+def resolve_tvshows(url):
+    stream = ''
+    sub = ''
+    for modulo in modules_import:
+        if not stream:
+            source = modulo.source.resolve_tvshows(url)
+            if len(source) > 0:
+                stream = source[0][0]
+                sub = source[0][1]
+                break            
+    return stream, sub
 
 def select_resolver(url, season, episode):
     if not season and not episode:
-        stream, sub = resolve_movies(url)
-        return stream, sub
+        return resolve_movies(url)
     elif season and episode:
-        stream, sub = resolve_tvshows(url)
-        return stream, sub        
+        return resolve_tvshows(url)      
     return None, None

@@ -29,6 +29,9 @@ def router(params):
     video_id = params.get("video_id")
     page = params.get("page", "1")
     mediatype = params.get("mediatype", "")
+    is_anime = params.get("is_anime", "false")
+    anime_year = params.get("anime_year", "")
+    anime_season = params.get("anime_season", "")
 
     if action is None:
         addon.home()
@@ -56,23 +59,25 @@ def router(params):
         addon.search_tv_shows(search_text, page)
     elif action == "popular_animes":
         addon.pagination_animes_popular(page)
-    elif action == "premiere_animes":
-        addon.pagination_animes_premiere(page)
     elif action == "airing_animes":
         addon.pagination_animes_airing(page)
     elif action == "search_animes":
         addon.search_animes(search_text, page)
+    elif action == "animes_by_year":
+        addon.animes_by_year(anime_year)
+    elif action == "animes_by_season":
+        addon.pagination_animes_by_season(anime_year, anime_season, page)
     elif action == "details":
-        addon.details(video_id, year, iconimage, fanart, description, mediatype)
+        addon.details(video_id, year, iconimage, fanart, description, mediatype, is_anime)
     elif action == "season_tvshow":
         addon.season_tvshow(video_id, year, season)
     elif action == "provider":
         if addon.is_auto_play_enabled():
             addon.auto_play_preferred_language(imdbnumber, year, season, episode, video_title, genre, iconimage, fanart, description)
         else:
-            addon.list_server_links(imdbnumber, year, season, episode, name, video_title, genre, iconimage, fanart, description)
+            addon.list_server_links(imdbnumber, year, season, episode, name, video_title, genre, iconimage, fanart, description, is_anime)
     elif action == "play_resolve":
-        addon.resolve_links(url, video_title, imdbnumber, year, season, episode, genre, iconimage, fanart, description, playable)
+        addon.resolve_links(url, video_title, imdbnumber, year, season, episode, genre, iconimage, fanart, description, playable, is_anime)
     elif action == "settings":
         xbmcaddon.Addon().openSettings()
     elif action == "clear_cache":
